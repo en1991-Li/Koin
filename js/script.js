@@ -896,12 +896,16 @@ function confirmDueDate() {
     closeModal('due-date-modal');
 }
 
+/**
+ * 更多功能操作處理器 (包含真實 CSV 匯出引擎)
+ */
 function handleSettingsAction(action) {
-    if (action === 'Google 帳號登入') alert('正在啟動 Google OAuth 安全登入驗證...');
-    else if (action === '匯出 CSV') alert('歷史帳目資料已成功匯出至下載資料夾！');
-    else if (action === '重新計算餘額') {
-        renderAccountOverview();
-        alert('全域餘額核心演算法重新計算重繪完畢！');
+    if (action === 'Google 帳號登入') {
+        alert('正在啟動 Google OAuth 安全登入驗證...');
+    } else if (action === '匯出 CSV') {
+        exportRecordsToCSV();
+    } else if (action === '重新計算餘額') {
+        recalculateAllBalances();
     } else if (action === '清除所有快取') {
         if (confirm('警告：這將會永久刪除本機所有的帳戶與記帳紀錄，確定要重置嗎？')) {
             localStorage.clear();
@@ -910,6 +914,101 @@ function handleSettingsAction(action) {
         }
     }
 }
+
+/**
+ * 真實匯出 CSV 檔案引擎 (加入 UTF-8 BOM 避免 Excel 中文亂碼)
+ */
+function exportRecordsToCSV() {
+    const records = JSON.parse(localStorage.getItem('koin_records') || '[]');
+    
+    if (records.length === 0) {
+        alert('目前尚無任何記帳紀錄可匯出！');
+        return;
+    }
+
+    // CSV 表頭定義
+    const headers = ['記錄ID', '日期', '時間', '收支類型', '主分類', '子項目', '金額', '帳戶', '歸屬專案', '備註'];
+
+    // 轉換每一列資料 (特殊字元與引號處理)
+    const rows = records.map(r => {
+        const rawCat = (r.category || '未分類').trim();
+        let parentCat = rawCat;
+        if (typeof categoryMetaMap !== 'undefined' && categoryMetaMap[rawCat]) {
+            parentCat = categoryMetaMap[rawCat].parent || rawCat;
+        }
+
+        const safeStr = (str) => `"${String(str || '').replace(/"/g, '""')}"`;
+
+        return [
+            r.id,
+            safeStr(r.date),
+            safeStr(r.time || '12:00'),
+            safeStr(r.type || '支出'),
+            safeStr(parentCat),
+            safeStr(rawCat),
+            parseFloat(r.amount) || 0,
+            safeStr(r.account || '錢包'),
+            safeStr(r.project || '生活開銷'),
+            safeStr(r.note || '')
+        ].join(',');
+    });
+
+    // 加上 UTF-8 BOM (\uFEFF) 讓 Microsoft Excel 能正確辨識繁體中文編碼
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    
+    // 建立虛擬下載連結並觸發下載
+    const url = URL.createObjectURL(blob);
+    const downloadAnchor = document.createElement('a');
+    const today = new Date();
+    const dateStamp = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
+    
+    downloadAnchor.href = url;
+    downloadAnchor.setAttribute('download', `Koin_記帳歷史資料_${dateStamp}.csv`);
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    document.body.removeChild(downloadAnchor);
+    URL.revokeObjectURL(url);
+}
+
+/**
+ * 重新遍歷所有記帳紀錄，校準驗算各帳戶之當前餘額
+ */
+function recalculateAllBalances() {
+    let accounts = JSON.parse(localStorage.getItem('koin_accounts') || '[]');
+    const records = JSON.parse(localStorage.getItem('koin_records') || '[]');
+
+    if (accounts.length === 0) {
+        alert('目前無帳戶資料需重新校準。');
+        return;
+    }
+
+    // 1. 先將帳戶歸零回初始金額 (如果無初始金額則以 0 為基準)
+    accounts.forEach(acc => {
+        acc.amount = parseFloat(acc.initialAmount) || 0;
+    });
+
+    // 2. 依時間正序遍歷所有交易並計算
+    records.sort((a, b) => new Date(a.date) - new Date(b.date)).forEach(rec => {
+        const targetAcc = accounts.find(a => a.name === rec.account);
+        if (!targetAcc) return;
+
+        const amt = parseFloat(rec.amount) || 0;
+        const type = rec.type || '支出';
+
+        if (type === '支出' || type === '應付款項') {
+            targetAcc.amount -= amt;
+        } else if (type === '收入' || type === '應收款項') {
+            targetAcc.amount += amt;
+        }
+    });
+
+    // 3. 寫回儲存庫並重新繪製首頁總覽
+    localStorage.setItem('koin_accounts', JSON.stringify(accounts));
+    renderAccountOverview();
+    alert('全域餘額核心演算法重新計算驗算完畢！所有帳戶金額已校準為最新數值。');
+}
+
 
 function handleSettingsToggleHide(isChecked) {
     if (typeof isAmountHidden !== 'undefined') {
