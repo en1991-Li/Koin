@@ -897,15 +897,15 @@ function confirmDueDate() {
 }
 
 /**
- * 更多功能操作處理器 (包含真實 CSV 匯出引擎)
+ * 更多功能操作處理器 (包含 CSV 匯出與 CSV 匯入引擎)
  */
 function handleSettingsAction(action) {
     if (action === 'Google 帳號登入') {
         alert('正在啟動 Google OAuth 安全登入驗證...');
     } else if (action === '匯出 CSV') {
         exportRecordsToCSV();
-    } else if (action === '重新計算餘額') {
-        recalculateAllBalances();
+    } else if (action === '從 CSV 匯入') {
+        triggerCSVImport();
     } else if (action === '清除所有快取') {
         if (confirm('警告：這將會永久刪除本機所有的帳戶與記帳紀錄，確定要重置嗎？')) {
             localStorage.clear();
@@ -926,10 +926,9 @@ function exportRecordsToCSV() {
         return;
     }
 
-    // CSV 表頭定義
-    const headers = ['記錄ID', '日期', '時間', '收支類型', '主分類', '子項目', '金額', '帳戶', '歸屬專案', '備註'];
+    // CSV 表頭定義 (包含商家與標籤欄位，確保完整備份與還原)
+    const headers = ['記錄ID', '日期', '時間', '收支類型', '主分類', '子項目', '金額', '帳戶', '歸屬專案', '商家', '標籤', '備註'];
 
-    // 轉換每一列資料 (特殊字元與引號處理)
     const rows = records.map(r => {
         const rawCat = (r.category || '未分類').trim();
         let parentCat = rawCat;
@@ -938,6 +937,7 @@ function exportRecordsToCSV() {
         }
 
         const safeStr = (str) => `"${String(str || '').replace(/"/g, '""')}"`;
+        const tagsStr = Array.isArray(r.tags) ? r.tags.join('|') : '';
 
         return [
             r.id,
@@ -949,15 +949,16 @@ function exportRecordsToCSV() {
             parseFloat(r.amount) || 0,
             safeStr(r.account || '錢包'),
             safeStr(r.project || '生活開銷'),
+            safeStr(r.merchant || ''),
+            safeStr(tagsStr),
             safeStr(r.note || '')
         ].join(',');
     });
 
-    // 加上 UTF-8 BOM (\uFEFF) 讓 Microsoft Excel 能正確辨識繁體中文編碼
+    // 加上 UTF-8 BOM (\uFEFF) 讓 Excel 正確辨識繁體中文
     const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     
-    // 建立虛擬下載連結並觸發下載
     const url = URL.createObjectURL(blob);
     const downloadAnchor = document.createElement('a');
     const today = new Date();
@@ -972,43 +973,161 @@ function exportRecordsToCSV() {
 }
 
 /**
- * 重新遍歷所有記帳紀錄，校準驗算各帳戶之當前餘額
+ * 觸發隱藏的檔案選擇器
  */
-function recalculateAllBalances() {
-    let accounts = JSON.parse(localStorage.getItem('koin_accounts') || '[]');
-    const records = JSON.parse(localStorage.getItem('koin_records') || '[]');
-
-    if (accounts.length === 0) {
-        alert('目前無帳戶資料需重新校準。');
-        return;
+function triggerCSVImport() {
+    const fileInput = document.getElementById('csv-import-input');
+    if (fileInput) {
+        fileInput.value = ''; // 重置選取狀態，確保重複選同一檔案也能觸發 onchange
+        fileInput.click();
     }
-
-    // 1. 先將帳戶歸零回初始金額 (如果無初始金額則以 0 為基準)
-    accounts.forEach(acc => {
-        acc.amount = parseFloat(acc.initialAmount) || 0;
-    });
-
-    // 2. 依時間正序遍歷所有交易並計算
-    records.sort((a, b) => new Date(a.date) - new Date(b.date)).forEach(rec => {
-        const targetAcc = accounts.find(a => a.name === rec.account);
-        if (!targetAcc) return;
-
-        const amt = parseFloat(rec.amount) || 0;
-        const type = rec.type || '支出';
-
-        if (type === '支出' || type === '應付款項') {
-            targetAcc.amount -= amt;
-        } else if (type === '收入' || type === '應收款項') {
-            targetAcc.amount += amt;
-        }
-    });
-
-    // 3. 寫回儲存庫並重新繪製首頁總覽
-    localStorage.setItem('koin_accounts', JSON.stringify(accounts));
-    renderAccountOverview();
-    alert('全域餘額核心演算法重新計算驗算完畢！所有帳戶金額已校準為最新數值。');
 }
 
+/**
+ * 解析單行 CSV 字串 (支援雙引號包覆與內部逗號、轉義引號)
+ */
+function parseCSVLine(line) {
+    const result = [];
+    let current = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < line.length; i++) {
+        const char = line[i];
+        const nextChar = line[i + 1];
+
+        if (char === '"') {
+            if (inQuotes && nextChar === '"') {
+                current += '"';
+                i++; // 跳過轉義引號
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (char === ',' && !inQuotes) {
+            result.push(current.trim());
+            current = '';
+        } else {
+            current += char;
+        }
+    }
+    result.push(current.trim());
+    return result;
+}
+
+/**
+ * 讀取並匯入 CSV 檔案至本機資料庫 (支援防重複比對與帳戶餘額自動連動)
+ */
+function handleCSVFileUpload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        try {
+            // 移除可能存在的 UTF-8 BOM (\uFEFF) 並依換行切割
+            const text = e.target.result.replace(/^\uFEFF/, '');
+            const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
+
+            if (lines.length <= 1) {
+                alert('CSV 檔案內沒有可匯入的資料列！');
+                return;
+            }
+
+            const existingRecords = JSON.parse(localStorage.getItem('koin_records') || '[]');
+            const existingIds = new Set(existingRecords.map(r => String(r.id)));
+            let accounts = JSON.parse(localStorage.getItem('koin_accounts') || '[]');
+
+            // 檢查表頭欄位數，兼容舊版 10 欄與新版 12 欄格式
+            const headerCols = parseCSVLine(lines[0]);
+            const hasMerchantAndTags = headerCols.includes('商家');
+
+            let importedCount = 0;
+            let skippedCount = 0;
+
+            for (let i = 1; i < lines.length; i++) {
+                const cols = parseCSVLine(lines[i]);
+                if (cols.length < 7) continue;
+
+                const rawId = cols[0] ? String(cols[0]) : String(Date.now() + i);
+                
+                // 若已存在相同記錄 ID，自動跳過避免重複記帳
+                if (existingIds.has(rawId)) {
+                    skippedCount++;
+                    continue;
+                }
+
+                const date = (cols[1] || _todayStr).replace(/-/g, '/');
+                const time = cols[2] || '12:00';
+                const type = cols[3] || '支出';
+                const category = cols[5] || cols[4] || '未分類';
+                const amount = parseFloat(cols[6]) || 0;
+                const accountName = cols[7] || '錢包';
+                const project = cols[8] || '生活開銷';
+
+                let merchant = '';
+                let tags = [];
+                let note = '';
+
+                if (hasMerchantAndTags && cols.length >= 12) {
+                    merchant = cols[9] || '';
+                    tags = cols[10] ? cols[10].split('|').filter(Boolean) : [];
+                    note = cols[11] || '';
+                } else {
+                    note = cols[9] || '';
+                }
+
+                if (amount <= 0) continue;
+
+                const newRecord = {
+                    id: Number(rawId) || (Date.now() + i),
+                    type,
+                    category,
+                    amount,
+                    account: accountName,
+                    project,
+                    date,
+                    time,
+                    note,
+                    merchant,
+                    tags,
+                    advType: 'single'
+                };
+
+                existingRecords.push(newRecord);
+                existingIds.add(String(newRecord.id));
+                importedCount++;
+
+                // 同步加減對應帳戶餘額 (若帳戶不存在則自動建立)
+                let targetAcc = accounts.find(a => a.name === accountName);
+                if (!targetAcc) {
+                    targetAcc = { name: accountName, amount: 0, group: '現金', isCredit: false, id: Date.now() + i };
+                    accounts.push(targetAcc);
+                }
+
+                if (type === '支出' || type === '應付款項') {
+                    targetAcc.amount = (parseFloat(targetAcc.amount) || 0) - amount;
+                } else if (type === '收入' || type === '應收款項') {
+                    targetAcc.amount = (parseFloat(targetAcc.amount) || 0) + amount;
+                }
+            }
+
+            localStorage.setItem('koin_records', JSON.stringify(existingRecords));
+            localStorage.setItem('koin_accounts', JSON.stringify(accounts));
+
+            // 刷新全域所有畫面數據
+            renderAccountOverview();
+            renderDailyDetailsList();
+            if (typeof renderProjectsPage === 'function') renderProjectsPage();
+            if (typeof refreshCurrentTrendsView === 'function') refreshCurrentTrendsView();
+
+            alert(`CSV 匯入完成！\n成功匯入：${importedCount} 筆\n略過重複：${skippedCount} 筆`);
+        } catch (err) {
+            console.error('CSV 解析錯誤:', err);
+            alert('匯入失敗：CSV 檔案格式不正確或編碼無法辨識。');
+        }
+    };
+
+    reader.readAsText(file, 'UTF-8');
+}
 
 function handleSettingsToggleHide(isChecked) {
     if (typeof isAmountHidden !== 'undefined') {
