@@ -6,6 +6,7 @@
     <title>Koin記帳</title>
     <link rel="stylesheet" href="css/style.css">
     <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <style>
         .clickable-val {
             color: #ffffff;
@@ -710,6 +711,16 @@
                     </div>
                     <!-- 隱藏的 CSV 檔案選取器 -->
                     <input type="file" id="csv-import-input" accept=".csv" style="display: none;" onchange="handleCSVFileUpload(event)">
+                    <div class="form-row" onclick="handleSettingsAction('備份 ZIP')">
+                        <label>📦 完整備份資料</label>
+                        <i data-lucide="archive" class="s-icon" style="color: var(--text-muted);"></i>
+                    </div>
+                    <div class="form-row" onclick="handleSettingsAction('還原 ZIP')">
+                        <label>📂 從備份還原</label>
+                        <i data-lucide="folder-up" class="s-icon" style="color: var(--text-muted);"></i>
+                    </div>
+                    <!-- 隱藏的 ZIP 檔案選取器 -->
+                    <input type="file" id="zip-restore-input" accept=".zip" style="display: none;" onchange="handleZIPRestoreUpload(event)">
                 </div>
 
                 <div class="list-divider"><span class="date-text" style="color: var(--blue); font-size: 12px;">偏好設定</span></div>
