@@ -897,7 +897,7 @@ function confirmDueDate() {
 }
 
 /**
- * 更多功能操作處理器 (包含 CSV 匯出與 CSV 匯入引擎)
+ * 更多功能操作處理器
  */
 function handleSettingsAction(action) {
     if (action === 'Google 帳號登入') {
@@ -906,6 +906,10 @@ function handleSettingsAction(action) {
         exportRecordsToCSV();
     } else if (action === '從 CSV 匯入') {
         triggerCSVImport();
+    } else if (action === '備份 ZIP') {
+        backupAllDataToZIP();
+    } else if (action === '還原 ZIP') {
+        triggerZIPRestore();
     } else if (action === '清除所有快取') {
         if (confirm('警告：這將會永久刪除本機所有的帳戶與記帳紀錄，確定要重置嗎？')) {
             localStorage.clear();
@@ -914,7 +918,6 @@ function handleSettingsAction(action) {
         }
     }
 }
-
 /**
  * 真實匯出 CSV 檔案引擎 (加入 UTF-8 BOM 避免 Excel 中文亂碼)
  */
@@ -1995,4 +1998,146 @@ function resetMerchantAndTagsState() {
     updateRecordMerchantUI();
     updateRecordTagsUI();
     renderQuickMerchantsBar();
+}
+
+/**
+ * ==========================================
+ * 完整資料庫 ZIP 打包備份與還原引擎 (JSZip)
+ * ==========================================
+ */
+
+/**
+ * 1. 將本機所有設定與記帳資料打包成單一 .zip 壓縮檔下載
+ */
+async function backupAllDataToZIP() {
+    if (typeof JSZip === 'undefined') {
+        alert('ZIP 壓縮元件尚未載入完成，請檢查網路連線後重試！');
+        return;
+    }
+
+    try {
+        const zip = new JSZip();
+
+        // 收集所有 Koin 相關的 localStorage 資料
+        const backupKeys = [
+            'koin_accounts',
+            'koin_records',
+            'koin_projects',
+            'koin_merchants',
+            'koin_tags'
+        ];
+
+        const metaInfo = {
+            app: 'Koin記帳',
+            version: '1.0',
+            exportedAt: new Date().toISOString(),
+            includedKeys: []
+        };
+
+        backupKeys.forEach(key => {
+            const rawData = localStorage.getItem(key);
+            if (rawData !== null) {
+                // 格式化 JSON 存入壓縮檔內的獨立檔案，方便日後檢視或手動編輯
+                const formatted = JSON.stringify(JSON.parse(rawData), null, 2);
+                zip.file(`${key}.json`, formatted);
+                metaInfo.includedKeys.push(key);
+            }
+        });
+
+        // 寫入備份中繼資訊檔
+        zip.file('backup_meta.json', JSON.stringify(metaInfo, null, 2));
+
+        // 產生 ZIP 二進位檔 (DEFLATE 壓縮)
+        const blob = await zip.generateAsync({
+            type: 'blob',
+            compression: 'DEFLATE',
+            compressionOptions: { level: 6 }
+        });
+
+        // 觸發瀏覽器下載
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const now = new Date();
+        const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+
+        a.href = url;
+        a.setAttribute('download', `Koin_完整備份_${stamp}.zip`);
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    } catch (err) {
+        console.error('ZIP 備份失敗:', err);
+        alert('建立 ZIP 備份檔時發生錯誤，請稍後再試。');
+    }
+}
+
+/**
+ * 2. 觸發隱藏的 ZIP 檔案選取視窗
+ */
+function triggerZIPRestore() {
+    const fileInput = document.getElementById('zip-restore-input');
+    if (fileInput) {
+        fileInput.value = '';
+        fileInput.click();
+    }
+}
+
+/**
+ * 3. 讀取使用者選取的 .zip 檔案，解壓縮驗證並還原至 localStorage
+ */
+async function handleZIPRestoreUpload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    if (typeof JSZip === 'undefined') {
+        alert('ZIP 解壓縮元件尚未載入，請檢查網路連線！');
+        return;
+    }
+
+    if (!confirm('還原 ZIP 備份將會「覆蓋」目前本機的所有帳戶、專案與記帳資料，確定要繼續嗎？')) {
+        return;
+    }
+
+    try {
+        const zip = await JSZip.loadAsync(file);
+        const validKeys = [
+            'koin_accounts',
+            'koin_records',
+            'koin_projects',
+            'koin_merchants',
+            'koin_tags'
+        ];
+
+        let restoredCount = 0;
+
+        for (const key of validKeys) {
+            const zipEntry = zip.file(`${key}.json`);
+            if (zipEntry) {
+                const contentStr = await zipEntry.async('string');
+                // 驗證是否為合法 JSON 格式後再寫入
+                const parsedData = JSON.parse(contentStr);
+                localStorage.setItem(key, JSON.stringify(parsedData));
+                restoredCount++;
+            }
+        }
+
+        if (restoredCount === 0) {
+            alert('還原失敗：此 ZIP 壓縮檔內找不到有效的 Koin 備份資料（.json）。');
+            return;
+        }
+
+        // 刷新全域所有頁面畫面與數據
+        renderAccountOverview();
+        renderDailyDetailsList();
+        if (typeof renderProjectsPage === 'function') renderProjectsPage();
+        if (typeof refreshCurrentTrendsView === 'function') refreshCurrentTrendsView();
+        if (typeof resetMerchantAndTagsState === 'function') resetMerchantAndTagsState();
+
+        alert(`ZIP 備份還原成功！共還原 ${restoredCount} 項資料模組。`);
+        showPage('page-overview');
+    } catch (err) {
+        console.error('ZIP 還原錯誤:', err);
+        alert('還原失敗：ZIP 檔案已損壞或內容格式不正確。');
+    }
 }
