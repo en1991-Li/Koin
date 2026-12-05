@@ -9,64 +9,182 @@ let currentProjectViewLevel = 'main'; // 'main' | 'transactions' | 'budget-confi
 let currentSelectedProjectCategory = '全部'; // '全部' | '飲食' | '購物' ...
 
 /**
- * 渲染專案總覽列表
+ * 動態計算專案當期的起訖日期區間
+ * 回傳格式：{ shortRange: '26/12/01 - 26/12/31', fullRange: '2026/12/01 － 2026/12/31', startDate: Date, endDate: Date }
+ */
+function getProjectCurrentDateRange(project) {
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth(); // 0 ~ 11
+    const curDay = now.getDate();
+
+    const period = (project && project.period) ? project.period : '每月';
+    const type = (project && project.type) ? project.type : '重複循環';
+    const rawStart = (project && project.startDate) ? String(project.startDate).trim() : '第 1 天';
+
+    let startDate, endDate;
+
+    // 1. 若為「單一區間」且有指定完整日期 (YYYY/MM/DD)
+    if (type === '單一區間' && rawStart.includes('/')) {
+        const parts = rawStart.replace(/-/g, '/').split('/');
+        if (parts.length === 3) {
+            startDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+            if (project.endDate && String(project.endDate).includes('/')) {
+                const eParts = String(project.endDate).replace(/-/g, '/').split('/');
+                endDate = new Date(parseInt(eParts[0], 10), parseInt(eParts[1], 10) - 1, parseInt(eParts[2], 10));
+            } else {
+                endDate = new Date(startDate.getFullYear(), startDate.getMonth() + 1, 0);
+            }
+        }
+    }
+
+    // 2. 重複循環週期運算
+    if (!startDate || !endDate) {
+        if (period === '每 1 日') {
+            startDate = new Date(curYear, curMonth, curDay);
+            endDate = new Date(curYear, curMonth, curDay);
+        } else if (period === '每 1 週') {
+            const dayOfWeek = now.getDay(); // 0(日) ~ 6(六)
+            startDate = new Date(curYear, curMonth, curDay - dayOfWeek);
+            endDate = new Date(curYear, curMonth, curDay - dayOfWeek + 6);
+        } else if (period === '每年') {
+            startDate = new Date(curYear, 0, 1);
+            endDate = new Date(curYear, 11, 31);
+        } else {
+            // 預設「每月」：解析起始日 (例如 "第 1 天" -> 1)
+            const match = rawStart.match(/\d+/);
+            const startDayNum = match ? parseInt(match[0], 10) : 1;
+
+            if (startDayNum <= 1) {
+                startDate = new Date(curYear, curMonth, 1);
+                endDate = new Date(curYear, curMonth + 1, 0);
+            } else {
+                if (curDay >= startDayNum) {
+                    const maxCur = new Date(curYear, curMonth + 1, 0).getDate();
+                    startDate = new Date(curYear, curMonth, Math.min(startDayNum, maxCur));
+                    const nextMonthLast = new Date(curYear, curMonth + 2, 0).getDate();
+                    endDate = new Date(curYear, curMonth + 1, Math.min(startDayNum - 1, nextMonthLast));
+                } else {
+                    const maxPrev = new Date(curYear, curMonth, 0).getDate();
+                    startDate = new Date(curYear, curMonth - 1, Math.min(startDayNum, maxPrev));
+                    const maxCur = new Date(curYear, curMonth + 1, 0).getDate();
+                    endDate = new Date(curYear, curMonth, Math.min(startDayNum - 1, maxCur));
+                }
+            }
+        }
+    }
+
+    // 補齊整天時間邊界
+    startDate.setHours(0, 0, 0, 0);
+    endDate.setHours(23, 59, 59, 999);
+
+    const pad = (n) => String(n).padStart(2, '0');
+    const sYFull = startDate.getFullYear();
+    const sYShort = String(sYFull).slice(-2);
+    const sM = pad(startDate.getMonth() + 1);
+    const sD = pad(startDate.getDate());
+
+    const eYFull = endDate.getFullYear();
+    const eYShort = String(eYFull).slice(-2);
+    const eM = pad(endDate.getMonth() + 1);
+    const eD = pad(endDate.getDate());
+
+    return {
+        shortRange: `${sYShort}/${sM}/${sD} - ${eYShort}/${eM}/${eD}`,
+        fullRange: `${sYFull}/${sM}/${sD} － ${eYFull}/${eM}/${eD}`,
+        startDate,
+        endDate
+    };
+}
+
+/**
+ * 渲染「專案總覽」頁面
  */
 function renderProjectsPage() {
     const container = document.getElementById('projects-list-container');
     if (!container) return;
 
-    const projects = JSON.parse(localStorage.getItem('koin_projects') || '[]');
-    const records = JSON.parse(localStorage.getItem('koin_records') || '[]');
+    let savedProjects = JSON.parse(localStorage.getItem('koin_projects') || 'null');
+    if (!savedProjects || savedProjects.length === 0) {
+        savedProjects = [
+            { id: 1, name: '生活開銷', currency: 'TWD', type: '重複循環', period: '每月', startDate: '第 1 天', isArchived: false },
+            { id: 2, name: '投資理財', currency: 'TWD', type: '重複循環', period: '每月', startDate: '第 1 天', isArchived: false },
+            { id: 3, name: '工作', currency: 'TWD', type: '重複循環', period: '每月', startDate: '第 1 天', isArchived: false },
+            { id: 4, name: '玩樂', currency: 'TWD', type: '重複循環', period: '每月', startDate: '第 1 天', isArchived: false }
+        ];
+        localStorage.setItem('koin_projects', JSON.stringify(savedProjects));
+    }
 
-    let html = `
-        <div style="padding: 15px 15px 5px 15px; color: #8e8e93; font-size: 13px; font-weight: 700;">
-            － 進行中 (${projects.length + 1})
-        </div>
-        <div class="form-group" style="background: #1c1c28; border-radius: 20px; padding: 0 16px; margin: 0 15px 15px 15px;">
-    `;
+    const allRecords = JSON.parse(localStorage.getItem('koin_records') || '[]');
+    const activeProjects = savedProjects.filter(p => !p.isArchived);
+    const archivedProjects = savedProjects.filter(p => p.isArchived);
 
-    // 1. 預設「生活開銷」核心專案
-    const defaultRecords = records.filter(r => (r.project || '生活開銷') === '生活開銷');
-    const defaultTotal = defaultRecords.reduce((sum, r) => sum + (parseFloat(r.amount) || 0), 0);
+    let html = '';
 
-    html += `
-        <div class="form-row" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0; border-bottom: 1px solid rgba(255,255,255,0.05); cursor: pointer;" onclick="openProjectDetail('生活開銷')">
-            <div style="display: flex; align-items: center; gap: 14px;">
-                <div style="background: #2c2c3e; width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;">
-                    <i data-lucide="piggy-bank" style="width: 22px; height: 22px; color: #ffffff;"></i>
-                </div>
-                <div>
-                    <div style="font-size: 16px; font-weight: 600; color: #ffffff;">生活開銷</div>
-                    <div style="font-size: 11px; color: #8e8e93;">26/08/01 － 26/08/31</div>
-                </div>
+    // 渲染單一專案群組卡片
+    const buildProjectGroupHTML = (title, list) => {
+        if (list.length === 0) return '';
+
+        let groupHTML = `
+            <div style="display:flex; justify-content:space-between; padding:15px 19px 10px 19px; color:#ffffff; font-size:14px; font-weight:700;">
+                <span>－ ${title} (${list.length})</span>
             </div>
-            <span style="font-weight: 700; font-size: 17px; color: #fb7185;">$${defaultTotal.toLocaleString()}</span>
-        </div>
-    `;
-
-    // 2. 使用者自訂專案
-    projects.forEach((proj, idx) => {
-        const projRecords = records.filter(r => r.project === proj.name);
-        const projTotal = projRecords.reduce((sum, r) => sum + (parseFloat(r.amount) || 0), 0);
-        const isLast = (idx === projects.length - 1);
-
-        html += `
-            <div class="form-row" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0; border-bottom: ${isLast ? 'none' : '1px solid rgba(255,255,255,0.05)'}; cursor: pointer;" onclick="openProjectDetail('${proj.name}')">
-                <div style="display: flex; align-items: center; gap: 14px;">
-                    <div style="background: #2c2c3e; width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;">
-                        <i data-lucide="${proj.icon || 'piggy-bank'}" style="width: 22px; height: 22px; color: #ffffff;"></i>
-                    </div>
-                    <div>
-                        <div style="font-size: 16px; font-weight: 600; color: #ffffff;">${proj.name}</div>
-                        <div style="font-size: 11px; color: #8e8e93;">26/08/01 － 26/08/31</div>
-                    </div>
-                </div>
-                <span style="font-weight: 700; font-size: 17px; color: ${projTotal > 0 ? '#fb7185' : '#4ade80'};">$${projTotal.toLocaleString()}</span>
-            </div>
+            <div class="form-group" style="background: #1c1c28; border-radius: 20px; padding: 0 16px; margin: 0 15px 15px 15px; border: 1px solid rgba(255,255,255,0.03);">
         `;
-    });
 
-    html += `</div>`;
+        list.forEach((proj, idx) => {
+            const isLast = (idx === list.length - 1);
+            const rangeInfo = getProjectCurrentDateRange(proj);
+
+            // 精準篩選落在該專案「當期動態日期區間」內的交易紀錄
+            let projOutTotal = 0;
+            let projInTotal = 0;
+
+            allRecords.forEach(r => {
+                const rProj = (r.project || '生活開銷').trim();
+                if (rProj !== proj.name || !r.date) return;
+
+                const parts = r.date.replace(/-/g, '/').split('/');
+                if (parts.length === 3) {
+                    const rDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
+                    if (rDate >= rangeInfo.startDate && rDate <= rangeInfo.endDate) {
+                        const amt = parseFloat(r.amount) || 0;
+                        if (r.type === '支出' || r.type === '應付款項') {
+                            projOutTotal += amt;
+                        } else if (r.type === '收入' || r.type === '應收款項') {
+                            projInTotal += amt;
+                        }
+                    }
+                }
+            });
+
+            // 顯示該專案當期支出總額 (若無支出則顯示 $0)
+            const displayAmount = projOutTotal;
+            const amountColor = displayAmount > 0 ? '#fb7185' : '#4ade80';
+
+            groupHTML += `
+                <div class="form-row" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0; border-bottom: ${isLast ? 'none' : '1px solid rgba(255,255,255,0.05)'}; cursor: pointer;" onclick="openProjectDetail('${proj.name.replace(/'/g, "\\'")}')">
+                    <div style="display: flex; align-items: center; gap: 14px;">
+                        <div style="background: #2c2c3e; width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+                            <i data-lucide="piggy-bank" style="width: 22px; height: 22px; color: #ffffff;"></i>
+                        </div>
+                        <div>
+                            <div style="font-size: 16px; font-weight: 700; color: #ffffff;">${proj.name}</div>
+                            <div style="font-size: 12px; color: #8e8e93; margin-top: 3px; font-weight: 600;">${rangeInfo.shortRange}</div>
+                        </div>
+                    </div>
+                    <span style="font-size: 17px; font-weight: 700; color: ${amountColor};">$${displayAmount.toLocaleString()}</span>
+                </div>
+            `;
+        });
+
+        groupHTML += `</div>`;
+        return groupHTML;
+    };
+
+    html += buildProjectGroupHTML('進行中', activeProjects);
+    html += buildProjectGroupHTML('已封存', archivedProjects);
+
     container.innerHTML = html;
     if (typeof lucide !== 'undefined') lucide.createIcons();
 }
