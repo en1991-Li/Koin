@@ -2,17 +2,16 @@
  * 專案模組核心邏輯整合 - projects.js
  */
 
-// 全域專案檢視狀態
-let currentDetailProjectName = '生活開銷';
-let currentDetailProjectMonth = new Date();
-let currentProjectViewLevel = 'main'; // 'main' | 'transactions' | 'budget-config'
-let currentSelectedProjectCategory = '全部'; // '全部' | '飲食' | '購物' ...
+// 記錄目前正在檢視的專案名稱與期數偏移量 (0 = 當期, -1 = 上一期, +1 = 下一期)
+let currentViewingProjectName = '生活開銷';
+let projectDetailPeriodOffset = 0;
 
 /**
- * 動態計算專案當期的起訖日期區間
- * 回傳格式：{ shortRange: '26/12/01 - 26/12/31', fullRange: '2026/12/01 － 2026/12/31', startDate: Date, endDate: Date }
+ * 動態計算專案的起訖日期區間 (支援期數偏移量 offset，總覽頁與明細頁共用)
+ * @param {Object} project 專案設定物件
+ * @param {number} offset 期數偏移量 (預設 0 為當期)
  */
-function getProjectCurrentDateRange(project) {
+function getProjectCurrentDateRange(project, offset = 0) {
     const now = new Date();
     const curYear = now.getFullYear();
     const curMonth = now.getMonth(); // 0 ~ 11
@@ -38,38 +37,38 @@ function getProjectCurrentDateRange(project) {
         }
     }
 
-    // 2. 重複循環週期運算
+    // 2. 重複循環週期運算 (支援 offset 往前/往後推算期數)
     if (!startDate || !endDate) {
         if (period === '每 1 日') {
-            startDate = new Date(curYear, curMonth, curDay);
-            endDate = new Date(curYear, curMonth, curDay);
+            startDate = new Date(curYear, curMonth, curDay + offset);
+            endDate = new Date(curYear, curMonth, curDay + offset);
         } else if (period === '每 1 週') {
             const dayOfWeek = now.getDay(); // 0(日) ~ 6(六)
-            startDate = new Date(curYear, curMonth, curDay - dayOfWeek);
-            endDate = new Date(curYear, curMonth, curDay - dayOfWeek + 6);
+            const baseSunday = curDay - dayOfWeek + (offset * 7);
+            startDate = new Date(curYear, curMonth, baseSunday);
+            endDate = new Date(curYear, curMonth, baseSunday + 6);
         } else if (period === '每年') {
-            startDate = new Date(curYear, 0, 1);
-            endDate = new Date(curYear, 11, 31);
+            startDate = new Date(curYear + offset, 0, 1);
+            endDate = new Date(curYear + offset, 11, 31);
         } else {
-            // 預設「每月」：解析起始日 (例如 "第 1 天" -> 1)
+            // 預設「每月」：解析起始日 (例如 "第 1 天" -> 1, "第 15 天" -> 15)
             const match = rawStart.match(/\d+/);
             const startDayNum = match ? parseInt(match[0], 10) : 1;
 
             if (startDayNum <= 1) {
-                startDate = new Date(curYear, curMonth, 1);
-                endDate = new Date(curYear, curMonth + 1, 0);
+                const targetMonth = curMonth + offset;
+                startDate = new Date(curYear, targetMonth, 1);
+                endDate = new Date(curYear, targetMonth + 1, 0);
             } else {
-                if (curDay >= startDayNum) {
-                    const maxCur = new Date(curYear, curMonth + 1, 0).getDate();
-                    startDate = new Date(curYear, curMonth, Math.min(startDayNum, maxCur));
-                    const nextMonthLast = new Date(curYear, curMonth + 2, 0).getDate();
-                    endDate = new Date(curYear, curMonth + 1, Math.min(startDayNum - 1, nextMonthLast));
-                } else {
-                    const maxPrev = new Date(curYear, curMonth, 0).getDate();
-                    startDate = new Date(curYear, curMonth - 1, Math.min(startDayNum, maxPrev));
-                    const maxCur = new Date(curYear, curMonth + 1, 0).getDate();
-                    endDate = new Date(curYear, curMonth, Math.min(startDayNum - 1, maxCur));
-                }
+                // 自訂每月結算日 (例如每月 15 號起算)
+                const baseMonthOffset = (curDay >= startDayNum) ? offset : (offset - 1);
+                const sMonth = curMonth + baseMonthOffset;
+
+                const maxStartMonthDays = new Date(curYear, sMonth + 1, 0).getDate();
+                startDate = new Date(curYear, sMonth, Math.min(startDayNum, maxStartMonthDays));
+
+                const maxEndMonthDays = new Date(curYear, sMonth + 2, 0).getDate();
+                endDate = new Date(curYear, sMonth + 1, Math.min(startDayNum - 1, maxEndMonthDays));
             }
         }
     }
@@ -96,6 +95,7 @@ function getProjectCurrentDateRange(project) {
         endDate
     };
 }
+
 
 /**
  * 渲染「專案總覽」頁面
@@ -190,23 +190,22 @@ function renderProjectsPage() {
 }
 
 /**
- * 開啟專案明細頁 (第一層：主預算列表)
+ * 點擊專案總覽中的任一專案，進入「專案明細頁」並對齊當期區間
  */
 function openProjectDetail(projectName) {
-    currentDetailProjectName = projectName;
-    currentSelectedProjectCategory = '全部';
-    currentProjectViewLevel = 'main';
-    
-    const subTabs = document.getElementById('proj-detail-sub-tabs');
-    if (subTabs) subTabs.style.display = 'none';
+    currentViewingProjectName = projectName;
+    projectDetailPeriodOffset = 0; // 進入時固定對齊總覽頁的「當期 (offset = 0)」
 
-    const mainView = document.getElementById('proj-view-main-budget');
+    // 重置明細頁視圖狀態 (回到主預算與分類總覽)
+    const mainBudgetView = document.getElementById('proj-view-main-budget');
     const transView = document.getElementById('proj-view-transactions');
-    const configView = document.getElementById('proj-view-budget-config');
+    const cfgView = document.getElementById('proj-view-budget-config');
+    const subTabs = document.getElementById('proj-detail-sub-tabs');
 
-    if (mainView) mainView.style.display = 'block';
+    if (mainBudgetView) mainBudgetView.style.display = 'block';
     if (transView) transView.style.display = 'none';
-    if (configView) configView.style.display = 'none';
+    if (cfgView) cfgView.style.display = 'none';
+    if (subTabs) subTabs.style.display = 'none';
 
     renderProjectDetailView();
     showPage('page-project-detail');
@@ -340,182 +339,170 @@ function switchProjectDetailTab(tabType) {
 }
 
 /**
- * 切換專案明細月份
+ * 點擊專案明細頁頂部左右箭頭：切換上一期 / 下一期
  */
-function changeProjectDetailMonth(dir) {
-    currentDetailProjectMonth.setMonth(currentDetailProjectMonth.getMonth() + dir);
+function changeProjectDetailMonth(direction) {
+    const savedProjects = JSON.parse(localStorage.getItem('koin_projects') || '[]');
+    const project = savedProjects.find(p => p.name === currentViewingProjectName);
+
+    // 若專案為「單一區間」，不允許切換上下期
+    if (project && project.type === '單一區間') {
+        return;
+    }
+
+    projectDetailPeriodOffset += direction;
     renderProjectDetailView();
 }
 
 /**
- * 專案明細第一層：主預算列表動態計算與渲染引擎
+ * 渲染「專案明細頁」所有數據 (日期區間、出帳/入帳/總計、預算卡片、分類列表與交易明細)
  */
 function renderProjectDetailView() {
+    const savedProjects = JSON.parse(localStorage.getItem('koin_projects') || '[]');
+    const project = savedProjects.find(p => p.name === currentViewingProjectName) || {
+        name: currentViewingProjectName,
+        period: '每月',
+        type: '重複循環',
+        startDate: '第 1 天'
+    };
+
+    // 1. 取得與總覽頁完全同步的動態日期區間
+    const rangeInfo = getProjectCurrentDateRange(project, projectDetailPeriodOffset);
+
     const titleEl = document.getElementById('proj-detail-title');
     const dateRangeEl = document.getElementById('proj-detail-date-range');
-    const container = document.getElementById('proj-detail-categories-container');
-    if (!container) return;
+    const budgetNameEl = document.getElementById('proj-detail-budget-name');
 
-    if (titleEl) titleEl.innerText = currentDetailProjectName;
+    if (titleEl) titleEl.innerText = project.name;
+    if (dateRangeEl) dateRangeEl.innerText = rangeInfo.fullRange;
+    if (budgetNameEl) budgetNameEl.innerText = project.name;
 
-    const year = currentDetailProjectMonth.getFullYear();
-    const month = currentDetailProjectMonth.getMonth() + 1;
-    const lastDay = new Date(year, month, 0).getDate();
-    const formattedMonth = String(month).padStart(2, '0');
-    if (dateRangeEl) {
-        dateRangeEl.innerText = `${year}/${formattedMonth}/01 － ${year}/${formattedMonth}/${lastDay}`;
-    }
+    // 2. 精準過濾落在該區間內的此專案記帳紀錄
+    const allRecords = JSON.parse(localStorage.getItem('koin_records') || '[]');
+    const matchedRecords = allRecords.filter(r => {
+        const rProj = (r.project || '生活開銷').trim();
+        if (rProj !== project.name || !r.date) return false;
 
-    const records = JSON.parse(localStorage.getItem('koin_records') || '[]');
-    const projRecords = records.filter(r => (r.project || '生活開銷') === currentDetailProjectName);
+        const parts = r.date.replace(/-/g, '/').split('/');
+        if (parts.length !== 3) return false;
 
+        const rDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
+        return rDate >= rangeInfo.startDate && rDate <= rangeInfo.endDate;
+    });
+
+    // 3. 計算出帳、入帳與淨總計
     let outTotal = 0, outCount = 0;
     let inTotal = 0, inCount = 0;
+    const categoryGroupMap = {};
 
-    projRecords.forEach(r => {
+    matchedRecords.forEach(r => {
         const amt = parseFloat(r.amount) || 0;
-        if (r.type === '支出' || r.type === '應付款項') {
+        const type = r.type || '支出';
+
+        if (type === '支出' || type === '應付款項') {
             outTotal += amt;
             outCount++;
-        } else if (r.type === '收入' || r.type === '應收款項') {
+
+            const catName = (r.category || '未分類').trim();
+            if (!categoryGroupMap[catName]) {
+                categoryGroupMap[catName] = { amount: 0, count: 0 };
+            }
+            categoryGroupMap[catName].amount += amt;
+            categoryGroupMap[catName].count++;
+        } else if (type === '收入' || type === '應收款項') {
             inTotal += amt;
             inCount++;
         }
     });
 
-    const netTotal = outTotal - inTotal;
+    const totalCount = outCount + inCount;
+    const netTotal = inTotal - outTotal;
 
-    if (document.getElementById('proj-detail-out-count')) document.getElementById('proj-detail-out-count').innerText = outCount;
-    if (document.getElementById('proj-detail-out-total')) document.getElementById('proj-detail-out-total').innerText = `-$${outTotal.toLocaleString()}`;
-    if (document.getElementById('proj-detail-in-count')) document.getElementById('proj-detail-in-count').innerText = inCount;
-    if (document.getElementById('proj-detail-in-total')) document.getElementById('proj-detail-in-total').innerText = `$${inTotal.toLocaleString()}`;
-    if (document.getElementById('proj-detail-total-count')) document.getElementById('proj-detail-total-count').innerText = projRecords.length;
-    if (document.getElementById('proj-detail-net-total')) document.getElementById('proj-detail-net-total').innerText = `-$${netTotal.toLocaleString()}`;
+    // 更新頂部統計卡片數字
+    const outCountEl = document.getElementById('proj-detail-out-count');
+    const outTotalEl = document.getElementById('proj-detail-out-total');
+    const inCountEl = document.getElementById('proj-detail-in-count');
+    const inTotalEl = document.getElementById('proj-detail-in-total');
+    const totalCountEl = document.getElementById('proj-detail-total-count');
+    const netTotalEl = document.getElementById('proj-detail-net-total');
+    const budgetCountEl = document.getElementById('proj-detail-budget-count');
+    const budgetAmtEl = document.getElementById('proj-detail-budget-amount');
 
-    if (document.getElementById('proj-detail-budget-name')) document.getElementById('proj-detail-budget-name').innerText = currentDetailProjectName;
-    if (document.getElementById('proj-detail-budget-count')) document.getElementById('proj-detail-budget-count').innerText = projRecords.length;
-    if (document.getElementById('proj-detail-budget-amount')) document.getElementById('proj-detail-budget-amount').innerText = `$${outTotal.toLocaleString()}`;
+    if (outCountEl) outCountEl.innerText = outCount;
+    if (outTotalEl) outTotalEl.innerText = `-$${outTotal.toLocaleString()}`;
+    if (inCountEl) inCountEl.innerText = inCount;
+    if (inTotalEl) inTotalEl.innerText = `+$${inTotal.toLocaleString()}`;
+    if (totalCountEl) totalCountEl.innerText = totalCount;
+    if (netTotalEl) {
+        netTotalEl.innerText = `${netTotal < 0 ? '-' : '+'}$${Math.abs(netTotal).toLocaleString()}`;
+    }
+    if (budgetCountEl) budgetCountEl.innerText = outCount;
+    if (budgetAmtEl) budgetAmtEl.innerText = `$${outTotal.toLocaleString()}`;
 
-    const categoryConfig = {
-        '飲食': { icon: 'utensils', bg: 'i-eat' },
-        '交通': { icon: 'car', bg: 'i-transport' },
-        '娛樂': { icon: 'party-popper', bg: 'i-entertainment' },
-        '購物': { icon: 'shopping-bag', bg: 'i-shopping' },
-        '個人': { icon: 'user', bg: 'i-personal' },
-        '醫療': { icon: 'stethoscope', bg: 'i-medical' },
-        '家居': { icon: 'home', bg: 'i-home' },
-        '家庭': { icon: 'users', bg: 'i-family' },
-        '生活': { icon: 'coffee', bg: 'i-life' },
-        '學習': { icon: 'book', bg: 'i-learn' },
-        '其他': { icon: 'tag', bg: 'i-income-gold' }
-    };
-
-    const allCategories = ['飲食', '交通', '娛樂', '購物', '個人', '醫療', '家居', '家庭', '生活', '學習', '其他'];
-    const categoryStats = {};
-
-    allCategories.forEach(cat => {
-        categoryStats[cat] = { count: 0, amount: 0 };
-    });
-
-    projRecords.forEach(r => {
-        const rawCat = r.category || '其他';
-        let mainCat = rawCat;
-
-        if (typeof categoryMetaMap !== 'undefined' && categoryMetaMap[rawCat]) {
-            mainCat = categoryMetaMap[rawCat].parent || rawCat;
-        }
-
-        if (!categoryStats[mainCat]) categoryStats[mainCat] = { count: 0, amount: 0 };
-        categoryStats[mainCat].count++;
-        categoryStats[mainCat].amount += parseFloat(r.amount) || 0;
-    });
-
-    const activeCategories = [];
-    const inactiveCategories = [];
-
-    Object.keys(categoryStats).forEach(cat => {
-        if (categoryStats[cat].count > 0) {
-            activeCategories.push({ name: cat, ...categoryStats[cat] });
+    // 4. 渲染下方「各分類支出統計卡片」
+    const catContainer = document.getElementById('proj-detail-categories-container');
+    if (catContainer) {
+        const sortedCats = Object.entries(categoryGroupMap).sort((a, b) => b[1].amount - a[1].amount);
+        if (sortedCats.length === 0) {
+            catContainer.innerHTML = `<p style="color: #8e8e93; text-align: center; margin-top: 24px; font-size: 14px;">本期尚無分類支出紀錄</p>`;
         } else {
-            inactiveCategories.push({ name: cat, ...categoryStats[cat] });
+            catContainer.innerHTML = sortedCats.map(([catName, data]) => {
+                const meta = (typeof categoryMetaMap !== 'undefined' && categoryMetaMap[catName])
+                    ? categoryMetaMap[catName]
+                    : { icon: 'tag', bgClass: 'i-shopping' };
+                return `
+                    <div class="form-group" style="background: #1c1c28; border-radius: 16px; padding: 12px 16px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <div class="cate-icon-wrapper ${meta.bgClass}" style="width: 40px; height: 40px; margin: 0;">
+                                <i data-lucide="${meta.icon}"></i>
+                            </div>
+                            <div>
+                                <div style="font-size: 15px; font-weight: 600; color: #fff;">${catName}</div>
+                                <div style="font-size: 11px; color: #8e8e93;">${data.count} 筆記錄</div>
+                            </div>
+                        </div>
+                        <span style="color: #fb7185; font-size: 16px; font-weight: 700;">-$${data.amount.toLocaleString()}</span>
+                    </div>
+                `;
+            }).join('');
         }
-    });
-
-    let listHTML = '';
-
-    // 1. 未分配預算
-    if (activeCategories.length > 0) {
-        listHTML += `
-            <div style="display: flex; justify-content: space-between; align-items: center; color: #8e8e93; font-size: 13px; font-weight: 700; margin-bottom: 8px; padding: 0 4px;">
-                <span>未分配預算 <span style="background: #39394d; color: #a78bfa; padding: 1px 6px; border-radius: 10px; font-size: 10px;">${activeCategories.length}</span></span>
-                <i data-lucide="chevron-up" style="width: 16px;"></i>
-            </div>
-            <div class="form-group" style="background: #1c1c28; border-radius: 16px; padding: 0 16px; margin-bottom: 20px;">
-        `;
-
-        activeCategories.forEach((cat, idx) => {
-            const isLast = (idx === activeCategories.length - 1);
-            const config = categoryConfig[cat.name] || { icon: 'tag', bg: 'i-income-gold' };
-
-            listHTML += `
-                <div class="form-row" style="display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: ${isLast ? 'none' : '1px solid rgba(255,255,255,0.05)'}; cursor: pointer;" onclick="enterCategorySubLevel('${cat.name}')">
-                    <div style="display: flex; align-items: center; gap: 12px;">
-                        <div class="cate-icon-wrapper ${config.bg}" style="width: 38px; height: 38px; margin: 0;">
-                            <i data-lucide="${config.icon}"></i>
-                        </div>
-                        <div>
-                            <div style="font-size: 15px; font-weight: 600; color: #fff;">${cat.name}</div>
-                            <div style="font-size: 11px; color: #8e8e93;">${cat.count} 筆記錄</div>
-                        </div>
-                    </div>
-                    <div style="text-align: right;">
-                        <div style="color: #fb7185; font-size: 16px; font-weight: 700;">$${cat.amount.toLocaleString()}</div>
-                        <div style="font-size: 10px; color: #8e8e93;">未分配</div>
-                    </div>
-                </div>
-            `;
-        });
-
-        listHTML += `</div>`;
     }
 
-    // 2. 未設定預算
-    if (inactiveCategories.length > 0) {
-        listHTML += `
-            <div style="display: flex; justify-content: space-between; align-items: center; color: #8e8e93; font-size: 13px; font-weight: 700; margin-bottom: 8px; padding: 0 4px;">
-                <span>未設定預算 <span style="background: #39394d; color: #5d5dff; padding: 1px 6px; border-radius: 10px; font-size: 10px;">${inactiveCategories.length}</span></span>
-                <i data-lucide="chevron-up" style="width: 16px;"></i>
-            </div>
-            <div class="form-group" style="background: #1c1c28; border-radius: 16px; padding: 0 16px; margin-bottom: 20px;">
-        `;
-
-        inactiveCategories.forEach((cat, idx) => {
-            const isLast = (idx === inactiveCategories.length - 1);
-            const config = categoryConfig[cat.name] || { icon: 'tag', bg: 'i-income-gold' };
-
-            listHTML += `
-                <div class="form-row" style="display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: ${isLast ? 'none' : '1px solid rgba(255,255,255,0.05)'}; cursor: pointer;" onclick="enterCategorySubLevel('${cat.name}')">
-                    <div style="display: flex; align-items: center; gap: 12px;">
-                        <div class="cate-icon-wrapper ${config.bg}" style="width: 38px; height: 38px; margin: 0;">
-                            <i data-lucide="${config.icon}"></i>
-                        </div>
-                        <div>
-                            <div style="font-size: 15px; font-weight: 600; color: #fff;">${cat.name}</div>
-                            <div style="font-size: 11px; color: #8e8e93;">0 筆記錄</div>
+    // 5. 同步渲染「交易明細分頁」列表 (點擊專案預算卡片進入時顯示)
+    const transContainer = document.getElementById('proj-detail-transactions-container');
+    if (transContainer) {
+        if (matchedRecords.length === 0) {
+            transContainer.innerHTML = `<p style="color: #8e8e93; text-align: center; margin-top: 30px; font-size: 14px;">本期尚無交易明細</p>`;
+        } else {
+            const sortedTrans = [...matchedRecords].sort((a, b) => new Date(b.date) - new Date(a.date));
+            transContainer.innerHTML = sortedTrans.map(rec => {
+                const cleanCat = String(rec.category || '').trim();
+                const meta = (typeof categoryMetaMap !== 'undefined' && categoryMetaMap[cleanCat])
+                    ? categoryMetaMap[cleanCat]
+                    : { icon: 'tag', bgClass: 'i-shopping' };
+                const isExpense = (rec.type === '支出' || rec.type === '應付款項');
+                return `
+                    <div class="form-group" style="padding: 0; margin-bottom: 10px; cursor: pointer;" onclick="openRecordSummary(${rec.id})">
+                        <div class="form-row" style="background: #1c1c28; padding: 14px 16px; border-radius: 16px; border-bottom: none;">
+                            <div style="display: flex; align-items: center; gap: 12px;">
+                                <div class="cate-icon-wrapper ${meta.bgClass}" style="width: 42px; height: 42px; margin: 0;">
+                                    <i data-lucide="${meta.icon}"></i>
+                                </div>
+                                <div>
+                                    <div style="font-size: 15px; font-weight: 600; color: #fff;">${rec.category}</div>
+                                    <div style="font-size: 11px; color: #8e8e93; margin-top: 2px;">${rec.date} ${rec.note ? '· ' + rec.note : ''}</div>
+                                </div>
+                            </div>
+                            <span class="${isExpense ? 'text-red' : 'text-green'}" style="font-size: 16px; font-weight: 700;">
+                                ${isExpense ? '-' : '+'}$${parseFloat(rec.amount).toLocaleString()}
+                            </span>
                         </div>
                     </div>
-                    <div style="text-align: right;">
-                        <div style="color: #4ade80; font-size: 16px; font-weight: 700;">$0</div>
-                        <div style="font-size: 10px; color: #8e8e93;">未分配</div>
-                    </div>
-                </div>
-            `;
-        });
-
-        listHTML += `</div>`;
+                `;
+            }).join('');
+        }
     }
 
-    container.innerHTML = listHTML;
     if (typeof lucide !== 'undefined') lucide.createIcons();
 }
 
