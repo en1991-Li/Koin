@@ -458,62 +458,114 @@ function selectCategory(categoryName, parentType) {
 /**
  * 計算機引擎
  */
+// 新增記錄頁專用算式記憶字串 (與調整餘額計算機採用相同運算核心)
+let recordCalcExpression = '';
+
+/**
+ * 開啟或關閉新增記錄頁底部計算機
+ */
 function toggleCalculator(show) {
-    const calc = document.getElementById('inline-calculator');
-    if (calc) calc.style.display = show ? 'block' : 'none';
+    const calcEl = document.getElementById('inline-calculator');
+    if (!calcEl) return;
+
+    if (show) {
+        // 開啟時若目前顯示非 0 數字，同步載入算式字串以便繼續加減乘除
+        const displayEl = document.getElementById('record-amount-display');
+        const curText = displayEl ? displayEl.innerText.replace(/,/g, '').trim() : '0';
+        if (recordCalcExpression === '' && curText !== '0' && curText !== '') {
+            recordCalcExpression = curText;
+        }
+        calcEl.style.display = 'block';
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+    } else {
+        calcEl.style.display = 'none';
+    }
 }
 
-function pressCalc(val) {
-    const display = document.getElementById('record-amount-display');
-    const indicator = document.getElementById('calc-operator-indicator');
-    if (!display) return;
+/**
+ * 新增記錄頁計算機按鍵處理 (與調整餘額頁 pressAdjCalc 邏輯完全一致)
+ */
+function pressCalc(key) {
+    const operators = ['+', '-', '×', '÷'];
 
-    if (val === 'C') {
-        recordState.currentInput = '0';
-        recordState.prevInput = '0';
-        recordState.operator = null;
-        if (indicator) indicator.innerText = '';
-    } else if (val === 'backspace') {
-        if (recordState.currentInput.length > 1) {
-            recordState.currentInput = recordState.currentInput.slice(0, -1);
-        } else {
-            recordState.currentInput = '0';
+    if (key === 'C') {
+        recordCalcExpression = '';
+    } else if (key === 'backspace') {
+        recordCalcExpression = recordCalcExpression.slice(0, -1);
+    } else if (key === 'eval') {
+        const evaluated = evaluateAdjExpression(recordCalcExpression);
+        if (evaluated !== null) {
+            recordCalcExpression = String(Math.max(0, evaluated));
         }
-    } else if (['+', '-', '×', '÷'].includes(val)) {
-        recordState.prevInput = recordState.currentInput;
-        recordState.operator = val;
-        if (indicator) indicator.innerText = val;
-        recordState.currentInput = '0';
-    } else if (val === 'done') {
-        if (recordState.operator && recordState.prevInput !== '0') {
-            let num1 = parseFloat(recordState.prevInput);
-            let num2 = parseFloat(recordState.currentInput);
-            let res = 0;
-            if (recordState.operator === '+') res = num1 + num2;
-            if (recordState.operator === '-') res = num1 - num2;
-            if (recordState.operator === '×') res = num1 * num2;
-            if (recordState.operator === '÷') res = num2 !== 0 ? num1 / num2 : 0;
-            
-            recordState.currentInput = String(Math.max(0, Math.round(res)));
-            recordState.operator = null;
-            if (indicator) indicator.innerText = '';
-        }
+    } else if (key === 'done') {
+        const evaluated = evaluateAdjExpression(recordCalcExpression);
+        const finalVal = (evaluated !== null) ? Math.max(0, evaluated) : 0;
+        recordCalcExpression = finalVal > 0 ? String(finalVal) : '';
+        updateRecordCalcDisplay();
         toggleCalculator(false);
-    } else {
-        if (recordState.currentInput === '0' || recordState.isCalculated) {
-            recordState.currentInput = val;
-            recordState.isCalculated = false;
+        return;
+    } else if (operators.includes(key)) {
+        if (recordCalcExpression === '') {
+            return; // 新增記帳金額不以負號開頭
+        }
+        const lastChar = recordCalcExpression.slice(-1);
+        if (operators.includes(lastChar)) {
+            recordCalcExpression = recordCalcExpression.slice(0, -1) + key;
         } else {
-            recordState.currentInput += val;
+            recordCalcExpression += key;
+        }
+    } else if (key === '.') {
+        const parts = recordCalcExpression.split(/[+\-×÷]/);
+        const lastNum = parts[parts.length - 1];
+        if (!lastNum.includes('.')) {
+            recordCalcExpression += (lastNum === '' ? '0.' : '.');
+        }
+    } else {
+        // 數字 0~9 或 00
+        if (recordCalcExpression === '0' && (key === '0' || key === '00')) return;
+        if (recordCalcExpression === '0' && key !== '0' && key !== '00') {
+            recordCalcExpression = key;
+        } else {
+            recordCalcExpression += key;
         }
     }
-    
-    display.innerText = parseFloat(recordState.currentInput).toLocaleString();
 
-    const cardAmountSub = document.getElementById('selected-card-amount-sub');
-    if (cardAmountSub) {
-        const isIncome = (recordState.type === '收入');
-        cardAmountSub.innerText = `${isIncome ? '+' : ''}$${display.innerText}`;
+    updateRecordCalcDisplay();
+}
+
+/**
+ * 即時更新新增記錄頁的金額顯示區與上方已選分類卡片金額
+ */
+function updateRecordCalcDisplay() {
+    const displayEl = document.getElementById('record-amount-display');
+    const opIndicator = document.getElementById('calc-operator-indicator');
+    const subAmountEl = document.getElementById('selected-card-amount-sub');
+
+    if (!displayEl) return;
+
+    if (recordCalcExpression === '') {
+        displayEl.innerText = '0';
+        if (opIndicator) opIndicator.innerText = '';
+        if (subAmountEl) subAmountEl.innerText = '$0';
+        return;
+    }
+
+    // 若為純數字則加上千分位逗號；若為四則算式則完整顯示算式
+    if (/^\d+(\.\d+)?$/.test(recordCalcExpression)) {
+        const num = parseFloat(recordCalcExpression);
+        const hasTrailingDot = recordCalcExpression.endsWith('.');
+        displayEl.innerText = num.toLocaleString() + (hasTrailingDot ? '.' : '');
+        if (opIndicator) opIndicator.innerText = '';
+    } else {
+        displayEl.innerText = recordCalcExpression;
+        if (opIndicator) opIndicator.innerText = '';
+    }
+
+    // 同步即時更新上方「已選分類卡片」的金額預覽
+    const evaluated = evaluateAdjExpression(recordCalcExpression);
+    const previewVal = (evaluated !== null) ? Math.max(0, evaluated) : 0;
+    if (subAmountEl) {
+        subAmountEl.innerText = `$${previewVal.toLocaleString()}`;
     }
 }
 
@@ -601,24 +653,6 @@ function saveRecord() {
     resetRecordFormButtons();
 }
 
-function updateAmountDisplay() {
-    const amountElements = document.querySelectorAll('.amount-val');
-    
-    amountElements.forEach(el => {
-        const rawValue = parseFloat(el.getAttribute('data-value')) || 0;
-        
-        if (isAmountHidden) {
-            el.innerText = '••••••';
-        } else {
-            if (el.id === 'total-balance' || el.id === 'total-assets' || el.id === 'total-debts') {
-                el.innerText = Math.abs(rawValue).toLocaleString();
-            } else {
-                const prefix = rawValue < 0 ? '-' : (el.parentNode.classList.contains('account-group-header') ? '+' : '');
-                el.innerText = `${prefix}${Math.abs(rawValue).toLocaleString()}`;
-            }
-        }
-    });
-}
 
 // 帳戶明細頁狀態管理
 let currentAccountDetailPeriodOffset = 0; // 0 = 當期, -1 = 上期, 1 = 下一期
