@@ -1873,6 +1873,120 @@
             </div>
         </section>
 
+        <!-- ==================== 調整餘額頁 (Adjust Balance Page) ==================== -->
+        <section id="page-adjust-balance" class="page">
+            <header class="nav-header">
+                <div onclick="showPage('page-account-detail')" style="width: 34px; height: 34px; border-radius: 50%; background: #2c2c3e; display: flex; align-items: center; justify-content: center; cursor: pointer;">
+                    <i data-lucide="x" style="width: 18px; height: 18px; color: #ffffff;"></i>
+                </div>
+                <h1 class="page-title">調整餘額</h1>
+                <div onclick="saveAdjustedBalance()" style="width: 34px; height: 34px; border-radius: 50%; background: #2c2c3e; display: flex; align-items: center; justify-content: center; cursor: pointer;">
+                    <i data-lucide="check" style="width: 18px; height: 18px; color: #ffffff;"></i>
+                </div>
+            </header>
+
+            <div class="content-scroll no-scrollbar" style="padding: 10px 20px 300px 20px;">
+                <!-- 中央圓形鈔票圖示 -->
+                <div style="display: flex; justify-content: center; margin: 14px 0 26px 0;">
+                    <div style="width: 78px; height: 78px; border-radius: 50%; background: #2c2c3e; display: flex; align-items: center; justify-content: center;">
+                        <i data-lucide="banknote" style="width: 38px; height: 38px; color: #ffffff;"></i>
+                    </div>
+                </div>
+
+                <!-- 帳戶資訊與調整欄位 -->
+                <div style="display: flex; flex-direction: column; gap: 20px; font-size: 16px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <span style="color: #ffffff; font-weight: 600;">帳戶</span>
+                        <span id="adj-acc-name" style="color: #d1d1d6; font-weight: 600;">錢包</span>
+                    </div>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <span style="color: #ffffff; font-weight: 600;">當前餘額</span>
+                        <span id="adj-current-balance" style="color: #4ade80; font-weight: 700;">+$0</span>
+                    </div>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;" onclick="document.getElementById('adj-calc-pad').style.display='block'">
+                        <div>
+                            <div style="color: #ffffff; font-weight: 600;">調整後餘額</div>
+                            <div id="adj-diff-preview" style="font-size: 11px; color: #8e8e93; margin-top: 2px;"></div>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 3px; font-size: 18px; font-weight: 700; color: #ffffff;">
+                            <span id="adj-target-display"></span>
+                            <span style="display: inline-block; width: 2px; height: 22px; background: #8e8e93; animation: adjCursorBlink 1s infinite;"></span>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;" onclick="openAdjustBalanceDatePicker()">
+                        <span style="color: #ffffff; font-weight: 600;">日期</span>
+                        <span id="adj-date-display" style="color: #d1d1d6; font-weight: 600;">2026/12/13</span>
+                    </div>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;" onclick="openAdjustBalanceTimePicker()">
+                        <span style="color: #ffffff; font-weight: 600;">時間</span>
+                        <span id="adj-time-display" style="color: #d1d1d6; font-weight: 600;">21:47</span>
+                    </div>
+                </div>
+
+                <!-- 備註輸入框 -->
+                <textarea id="adj-note-input" placeholder="備註" style="width: 100%; background: #1c1c28; border: none; border-radius: 14px; color: #ffffff; padding: 14px 16px; margin-top: 22px; min-height: 76px; outline: none; resize: none; font-size: 15px;"></textarea>
+            </div>
+
+            <!-- 底部專用 4×5 計算機鍵盤 -->
+            <div id="adj-calc-pad" style="position: absolute; bottom: 0; left: 0; right: 0; background: #181822; padding: 10px 10px calc(12px + env(safe-area-inset-bottom)) 10px; border-top-left-radius: 20px; border-top-right-radius: 20px; z-index: 9999; box-shadow: 0 -6px 24px rgba(0,0,0,0.5);">
+                <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;">
+                    <button type="button" class="adj-key-btn op" onclick="pressAdjCalc('÷')">÷</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressAdjCalc('×')">×</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressAdjCalc('-')">−</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressAdjCalc('+')">+</button>
+
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('7')">7</button>
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('8')">8</button>
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('9')">9</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressAdjCalc('backspace')"><i data-lucide="delete" style="width: 20px; height: 20px;"></i></button>
+
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('4')">4</button>
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('5')">5</button>
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('6')">6</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressAdjCalc('C')">C</button>
+
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('1')">1</button>
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('2')">2</button>
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('3')">3</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressAdjCalc('eval')"><i data-lucide="corner-down-left" style="width: 20px; height: 20px;"></i></button>
+
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('.')">.</button>
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('0')">0</button>
+                    <button type="button" class="adj-key-btn" onclick="pressAdjCalc('00')">00</button>
+                    <button type="button" class="adj-key-btn confirm" onclick="saveAdjustedBalance()"><i data-lucide="check" style="width: 22px; height: 22px;"></i></button>
+                </div>
+            </div>
+
+            <style>
+                @keyframes adjCursorBlink {
+                    0%, 49% { opacity: 1; }
+                    50%, 100% { opacity: 0; }
+                }
+                .adj-key-btn {
+                    background: #232332;
+                    border: none;
+                    border-radius: 12px;
+                    color: #ffffff;
+                    font-size: 21px;
+                    font-weight: 600;
+                    height: 48px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    cursor: pointer;
+                    user-select: none;
+                    transition: background 0.12s;
+                }
+                .adj-key-btn:active { background: #38384e; }
+                .adj-key-btn.op { color: #d1d1d6; font-size: 22px; }
+                .adj-key-btn.confirm { background: #2c2c3e; color: #ffffff; }
+            </style>
+        </section>
+
         <!-- 儲存成功打勾動畫浮層 -->
         <div id="save-success-toast" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 120px; height: 120px; background: #5d5dff; border-radius: 50%; align-items: center; justify-content: center; z-index: 100000; box-shadow: 0 10px 30px rgba(93,93,255,0.5);">
             <i data-lucide="check" style="width: 60px; height: 60px; color: #fff; stroke-width: 3;"></i>
