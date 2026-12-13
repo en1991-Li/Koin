@@ -118,18 +118,47 @@
                 <div class="detail-tab" onclick="switchDetailTab(1)">帳戶資訊</div>
             </div>
             
-            <div class="content-scroll no-scrollbar">
-                <div class="detail-hero">
-                    <div class="label">餘額 TWD</div>
-                    <div class="amount" id="detail-acc-amount">0</div>
-                    <p style="color: #8a8a8e; font-size: 12px; margin-top: 8px;">請在這裡填寫備註事項</p>
-                </div>
-                
-                <div id="tab-content-transactions" style="padding: 15px;">
-                    <p style="color: #8a8a8e; text-align: center; margin-top: 20px;">尚無交易明細</p>
+            <div class="content-scroll no-scrollbar" style="padding-bottom: 100px;">
+                <!-- 頁籤 0：交易明細  -->
+                <div id="tab-content-transactions" style="padding: 12px 15px;">
+                    <!-- 1. 帳單週期切換列 -->
+                    <div style="display: flex; justify-content: space-between; align-items: center; background: #1c1c28; padding: 10px 16px; border-radius: 12px; margin-bottom: 14px; font-size: 14px; font-weight: 600;">
+                        <i data-lucide="chevron-left" style="cursor: pointer; width: 18px;" onclick="changeAccountDetailPeriod(-1)"></i>
+                        <span id="acc-detail-date-range">2026/12/01 － 2026/12/31</span>
+                        <i data-lucide="chevron-right" style="cursor: pointer; width: 18px;" onclick="changeAccountDetailPeriod(1)"></i>
+                    </div>
+
+                    <!-- 2. 收支統計長條區 -->
+                    <div id="acc-detail-stats-box" style="padding: 4px 4px 14px 4px;"></div>
+
+                    <!-- 3. 帳戶餘額走勢面積圖 (SVG) -->
+                    <div style="width: 100%; margin: 6px 0 18px 0;">
+                        <svg id="acc-detail-balance-svg" viewBox="0 0 340 125" style="width: 100%; height: 125px; overflow: visible;"></svg>
+                    </div>
+
+                    <!-- 4. 一般記錄標題與工具列 -->
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 4px 14px 4px; border-top: 1px solid rgba(255,255,255,0.06);">
+                        <span id="acc-detail-records-title" style="font-size: 16px; font-weight: 700; color: #ffffff;">一般記錄 (0)</span>
+                        <div style="display: flex; align-items: center; gap: 14px; color: #d1d1d6;">
+                            <i data-lucide="rotate-cw" style="width: 16px; height: 16px; cursor: pointer;" onclick="renderAccountDetailTransactions()"></i>
+                            <i data-lucide="list-filter" style="width: 16px; height: 16px; cursor: pointer;" onclick="toggleAccountDetailSort()"></i>
+                            <span id="acc-detail-sort-arrow" onclick="toggleAccountDetailSort()" style="font-size: 14px; cursor: pointer; user-select: none;">▽</span>
+                            <i data-lucide="plus" style="width: 18px; height: 18px; cursor: pointer;" onclick="quickAddRecordForCurrentAccount()"></i>
+                        </div>
+                    </div>
+
+                    <!-- 5. 逐筆結餘交易明細列表 -->
+                    <div id="acc-detail-records-list"></div>
                 </div>
 
+                <!-- 頁籤 1：帳戶資訊 -->
                 <div id="tab-content-info" style="padding: 0 15px; display: none;">
+                    <div class="detail-hero">
+                        <div class="label">餘額 TWD</div>
+                        <div class="amount" id="detail-acc-amount">0</div>
+                        <p style="color: #8a8a8e; font-size: 12px; margin-top: 8px;">帳戶基本設定與結算資訊</p>
+                    </div>
+
                     <div class="form-group" style="background: transparent;">
                         <div class="form-row">
                             <label>名稱</label>
@@ -149,7 +178,7 @@
                         </div>
                         <div class="form-row">
                             <label>帳單週期</label>
-                            <span id="info-cycle" class="text-muted">2026/04/01 – 2026/04/30</span>
+                            <span id="info-cycle" class="text-muted">2026/12/01 – 2026/12/31</span>
                         </div>
                         <div class="form-row">
                             <label>信用帳戶</label>
@@ -161,6 +190,7 @@
                     </div>
                 </div>
             </div>
+          
         </section>
 
         <!-- ==================== 4. 專案總覽頁 ==================== -->
