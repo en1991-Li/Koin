@@ -1178,8 +1178,16 @@ function closeModal(id) {
 }
 
 function handleMenuAction(action) {
-    console.log("執行：" + action);
     closeModal('more-options-modal');
+    if (action === '調整餘額') {
+        openAdjustBalancePage();
+    } else if (action === '對帳模式') {
+        alert('對帳模式已啟動：請勾選已核對之交易項目。');
+    } else if (action === '匯出 CSV') {
+        exportRecordsToCSV();
+    } else if (action === '重新計算餘額') {
+        recalculateAllBalances();
+    }
 }
 
 function deleteAccountAction() {
@@ -2584,4 +2592,241 @@ async function handleZIPRestoreUpload(event) {
         console.error('ZIP 還原錯誤:', err);
         alert('還原失敗：ZIP 檔案已損壞或內容格式不正確。');
     }
+}
+
+/**
+ * ==========================================
+ * 調整餘額頁 (Adjust Balance) 與專用計算機引擎
+ * ==========================================
+ */
+let adjCalcExpression = ''; // 儲存使用者輸入的數字或四則算式字串
+
+/**
+ * 開啟「調整餘額頁」並初始化當前帳戶資料與系統時間
+ */
+function openAdjustBalancePage() {
+    const savedAccounts = JSON.parse(localStorage.getItem('koin_accounts')) || [];
+    const acc = savedAccounts[currentActiveAccountIndex];
+    if (!acc) return;
+
+    adjCalcExpression = '';
+
+    const curBal = parseFloat(acc.amount) || 0;
+    const isNeg = curBal < 0;
+    const balText = `${isNeg ? '-' : '+'}$${Math.abs(curBal).toLocaleString()}`;
+
+    const nameEl = document.getElementById('adj-acc-name');
+    const curBalEl = document.getElementById('adj-current-balance');
+    const targetEl = document.getElementById('adj-target-display');
+    const diffEl = document.getElementById('adj-diff-preview');
+    const noteEl = document.getElementById('adj-note-input');
+
+    if (nameEl) nameEl.innerText = acc.name;
+    if (curBalEl) {
+        curBalEl.innerText = balText;
+        curBalEl.style.color = isNeg ? '#fb7185' : '#4ade80';
+    }
+    if (targetEl) targetEl.innerText = '';
+    if (diffEl) diffEl.innerText = '';
+    if (noteEl) noteEl.value = '';
+
+    // 填入系統當下日期與時間
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const dateStr = `${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())}`;
+    const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+    if (document.getElementById('adj-date-display')) document.getElementById('adj-date-display').innerText = dateStr;
+    if (document.getElementById('adj-time-display')) document.getElementById('adj-time-display').innerText = timeStr;
+
+    showPage('page-adjust-balance');
+}
+
+/**
+ * 安全計算四則運算算式 (支援 + - × ÷ 與負數開頭)
+ */
+function evaluateAdjExpression(expr) {
+    if (!expr || expr.trim() === '') return null;
+    // 去除結尾多餘的運算符號
+    let clean = expr.replace(/[+\-×÷.]+$/, '');
+    if (!clean) return null;
+
+    // 轉換乘除符號為標準 JS 運算子，並只允許數字、小數點與加減乘除
+    const jsExpr = clean.replace(/×/g, '*').replace(/÷/g, '/');
+    if (!/^[0-9+\-*/.() ]+$/.test(jsExpr)) return null;
+
+    try {
+        const result = Function(`"use strict"; return (${jsExpr})`)();
+        return (typeof result === 'number' && isFinite(result)) ? Math.round(result * 100) / 100 : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+/**
+ * 處理調整餘額專用計算機按鍵點擊
+ */
+function pressAdjCalc(key) {
+    const operators = ['+', '-', '×', '÷'];
+
+    if (key === 'C') {
+        adjCalcExpression = '';
+    } else if (key === 'backspace') {
+        adjCalcExpression = adjCalcExpression.slice(0, -1);
+    } else if (key === 'eval') {
+        const evaluated = evaluateAdjExpression(adjCalcExpression);
+        if (evaluated !== null) {
+            adjCalcExpression = String(evaluated);
+        }
+    } else if (operators.includes(key)) {
+        if (adjCalcExpression === '') {
+            // 允許以負號開頭輸入負數餘額 (例如信用卡負債 -5000)
+            if (key === '-') adjCalcExpression = '-';
+        } else {
+            const lastChar = adjCalcExpression.slice(-1);
+            if (operators.includes(lastChar)) {
+                adjCalcExpression = adjCalcExpression.slice(0, -1) + key;
+            } else {
+                adjCalcExpression += key;
+            }
+        }
+    } else if (key === '.') {
+        // 避免同一組數字出現兩個小數點
+        const parts = adjCalcExpression.split(/[+\-×÷]/);
+        const lastNum = parts[parts.length - 1];
+        if (!lastNum.includes('.')) {
+            adjCalcExpression += (lastNum === '' ? '0.' : '.');
+        }
+    } else {
+        // 數字鍵 0~9 或 00
+        if (adjCalcExpression === '0' && (key === '0' || key === '00')) return;
+        if (adjCalcExpression === '0' && key !== '0' && key !== '00') {
+            adjCalcExpression = key;
+        } else {
+            adjCalcExpression += key;
+        }
+    }
+
+    updateAdjCalcDisplay();
+}
+
+/**
+ * 即時更新「調整後餘額」顯示與「差額預覽」
+ */
+function updateAdjCalcDisplay() {
+    const targetEl = document.getElementById('adj-target-display');
+    const diffEl = document.getElementById('adj-diff-preview');
+    if (!targetEl) return;
+
+    // 若為純數字則加上千分位逗號顯示；若為算式則直接顯示算式
+    if (/^-?\d+(\.\d+)?$/.test(adjCalcExpression)) {
+        const num = parseFloat(adjCalcExpression);
+        const hasTrailingDot = adjCalcExpression.endsWith('.');
+        const formatted = (num < 0 ? '-' : '') + '$' + Math.abs(num).toLocaleString() + (hasTrailingDot ? '.' : '');
+        targetEl.innerText = formatted;
+    } else {
+        targetEl.innerText = adjCalcExpression;
+    }
+
+    // 即時預覽與當前餘額的差額
+    if (diffEl) {
+        const savedAccounts = JSON.parse(localStorage.getItem('koin_accounts')) || [];
+        const acc = savedAccounts[currentActiveAccountIndex];
+        const evaluated = evaluateAdjExpression(adjCalcExpression);
+        if (acc && evaluated !== null) {
+            const curBal = parseFloat(acc.amount) || 0;
+            const diff = evaluated - curBal;
+            if (diff === 0) {
+                diffEl.innerText = '餘額無變動';
+                diffEl.style.color = '#8e8e93';
+            } else {
+                diffEl.innerText = `差額 ${diff > 0 ? '+' : '-'}$${Math.abs(diff).toLocaleString()}`;
+                diffEl.style.color = diff > 0 ? '#4ade80' : '#fb7185';
+            }
+        } else {
+            diffEl.innerText = '';
+        }
+    }
+}
+
+/**
+ * 點擊日期列：快速修改調整餘額日期
+ */
+function openAdjustBalanceDatePicker() {
+    const dateEl = document.getElementById('adj-date-display');
+    const curVal = dateEl ? dateEl.innerText.trim() : '';
+    const input = prompt('請輸入日期 (格式 YYYY/MM/DD)：', curVal);
+    if (input && /^\d{4}\/\d{1,2}\/\d{1,2}$/.test(input.trim())) {
+        const parts = input.trim().split('/');
+        const formatted = `${parts[0]}/${parts[1].padStart(2, '0')}/${parts[2].padStart(2, '0')}`;
+        if (dateEl) dateEl.innerText = formatted;
+    }
+}
+
+/**
+ * 點擊時間列：快速修改調整餘額時間
+ */
+function openAdjustBalanceTimePicker() {
+    const timeEl = document.getElementById('adj-time-display');
+    const curVal = timeEl ? timeEl.innerText.trim() : '';
+    const input = prompt('請輸入時間 (格式 HH:MM)：', curVal);
+    if (input && /^\d{1,2}:\d{1,2}$/.test(input.trim())) {
+        const parts = input.trim().split(':');
+        const formatted = `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}`;
+        if (timeEl) timeEl.innerText = formatted;
+    }
+}
+
+/**
+ * 儲存調整後餘額：更新帳戶金額 + 自動寫入一筆「餘額調整」明細紀錄
+ */
+function saveAdjustedBalance() {
+    const targetAmount = evaluateAdjExpression(adjCalcExpression);
+    if (targetAmount === null) {
+        alert('請先輸入調整後的目標餘額！');
+        return;
+    }
+
+    let savedAccounts = JSON.parse(localStorage.getItem('koin_accounts')) || [];
+    const acc = savedAccounts[currentActiveAccountIndex];
+    if (!acc) return;
+
+    const currentBalance = parseFloat(acc.amount) || 0;
+    const diffAmount = targetAmount - currentBalance;
+
+    if (diffAmount === 0) {
+        showPage('page-account-detail');
+        return;
+    }
+
+    const adjDate = (document.getElementById('adj-date-display')?.innerText || '').trim();
+    const adjTime = (document.getElementById('adj-time-display')?.innerText || '').trim();
+    const adjNote = (document.getElementById('adj-note-input')?.value || '').trim();
+
+    // 1. 更新帳戶餘額為目標金額
+    acc.amount = targetAmount;
+    localStorage.setItem('koin_accounts', JSON.stringify(savedAccounts));
+
+    // 2. 自動寫入一筆「餘額調整」交易紀錄 (diffAmount 可為正或負，與帳戶明細頁統計條完美連動)
+    const records = JSON.parse(localStorage.getItem('koin_records')) || [];
+    records.push({
+        id: Date.now(),
+        type: '餘額調整',
+        category: '餘額調整',
+        amount: diffAmount,
+        account: acc.name,
+        project: '生活開銷',
+        date: adjDate,
+        time: adjTime,
+        note: adjNote || `餘額調整 (${currentBalance.toLocaleString()} → ${targetAmount.toLocaleString()})`,
+        merchant: '',
+        tags: [],
+        advType: 'single'
+    });
+    localStorage.setItem('koin_records', JSON.stringify(records));
+
+    // 3. 刷新帳戶總覽、帳戶明細與報表
+    renderAccountOverview();
+    openAccountDetail(currentActiveAccountIndex);
+    if (typeof refreshCurrentTrendsView === 'function') refreshCurrentTrendsView();
 }
