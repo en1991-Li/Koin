@@ -458,7 +458,6 @@ function selectCategory(categoryName, parentType) {
 /**
  * 計算機引擎
  */
-// 新增記錄頁專用算式記憶字串 (與調整餘額計算機採用相同運算核心)
 let recordCalcExpression = '';
 
 /**
@@ -483,7 +482,7 @@ function toggleCalculator(show) {
 }
 
 /**
- * 新增記錄頁計算機按鍵處理 (與調整餘額頁 pressAdjCalc 邏輯完全一致)
+ * 新增記錄頁計算機按鍵處理
  */
 function pressCalc(key) {
     const operators = ['+', '-', '×', '÷'];
@@ -581,11 +580,14 @@ function resetCategorySelection() {
 }
 
 /**
- * 儲存記帳資料
+ * 儲存記帳資料 (支援儲存時自動結算未按等號的四則算式)
  */
 function saveRecord() {
     const amountDisplay = document.getElementById('record-amount-display');
-    const amount = amountDisplay ? parseFloat(amountDisplay.innerText.replace(/,/g, '')) : 0;
+    const evalAmt = evaluateAdjExpression(recordCalcExpression);
+    const amount = evalAmt !== null
+        ? Math.max(0, evalAmt)
+        : (amountDisplay ? (parseFloat(amountDisplay.innerText.replace(/,/g, '')) || 0) : 0);
 
     if (amount <= 0) {
         alert('請輸入大於 0 的金額！');
@@ -635,6 +637,7 @@ function saveRecord() {
     if (noteInput) noteInput.value = '';
     if (amountDisplay) amountDisplay.innerText = '0';
     
+    recordCalcExpression = '';
     recordState.currentInput = '0';
     recordState.prevInput = '0';
     recordState.operator = null;
@@ -1404,6 +1407,7 @@ function handleSettingsAction(action) {
         }
     }
 }
+
 /**
  * 真實匯出 CSV 檔案引擎 (加入 UTF-8 BOM 避免 Excel 中文亂碼)
  */
@@ -1949,9 +1953,15 @@ function deleteCurrentViewingRecord() {
 }
 
 /**
- * 重置新增記錄表單四個按鈕的預設顯示內容
+ * 重置新增記錄表單四個按鈕的預設顯示內容與計算機狀態
  */
 function resetRecordFormButtons() {
+    recordCalcExpression = '';
+    const amountDisplay = document.getElementById('record-amount-display');
+    const subAmountEl = document.getElementById('selected-card-amount-sub');
+    if (amountDisplay) amountDisplay.innerText = '0';
+    if (subAmountEl) subAmountEl.innerText = '$0';
+
     const btnAcc = document.getElementById('btn-select-account');
     const btnProj = document.getElementById('btn-select-project');
     const btnDate = document.getElementById('btn-select-date');
