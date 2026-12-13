@@ -620,18 +620,69 @@ function updateAmountDisplay() {
     });
 }
 
+// 帳戶明細頁狀態管理
+let currentAccountDetailPeriodOffset = 0; // 0 = 當期, -1 = 上期, 1 = 下一期
+let currentAccountDetailSortOrder = 'desc'; // 'desc' (新到舊 ▽) | 'asc' (舊到新 △)
+
+/**
+ * 依據結帳日與期數偏移量，計算帳戶明細的起訖時間邊界
+ */
+function getAccountPeriodBounds(cycleVal = 31, periodOffset = 0) {
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth() + 1;
+    const curDay = now.getDate();
+    const pad = (n) => String(n).padStart(2, '0');
+    const val = parseInt(cycleVal, 10) || 31;
+
+    let startDate, endDate;
+
+    if (val === 31) {
+        startDate = new Date(curYear, (curMonth - 1) + periodOffset, 1);
+        endDate = new Date(curYear, curMonth + periodOffset, 0);
+    } else {
+        const baseOffset = (curDay <= val ? -1 : 0) + periodOffset;
+        const startM = (curMonth - 1) + baseOffset;
+        const maxStartDay = new Date(curYear, startM + 1, 0).getDate();
+        startDate = new Date(curYear, startM, Math.min(val, maxStartDay));
+
+        const endM = startM + 1;
+        const maxEndDay = new Date(curYear, endM + 1, 0).getDate();
+        endDate = new Date(curYear, endM, Math.min(val, maxEndDay));
+    }
+
+    startDate.setHours(0, 0, 0, 0);
+    endDate.setHours(23, 59, 59, 999);
+
+    const sStr = `${startDate.getFullYear()}/${pad(startDate.getMonth() + 1)}/${pad(startDate.getDate())}`;
+    const eStr = `${endDate.getFullYear()}/${pad(endDate.getMonth() + 1)}/${pad(endDate.getDate())}`;
+
+    return {
+        label: `${sStr} － ${eStr}`,
+        startDate,
+        endDate
+    };
+}
+
+/**
+ * 開啟帳戶明細頁
+ */
 function openAccountDetail(index) {
     const savedAccounts = JSON.parse(localStorage.getItem('koin_accounts')) || [];
     const acc = savedAccounts[index];
     if (!acc) return;
 
     currentActiveAccountIndex = index;
+    currentAccountDetailPeriodOffset = 0;
+    currentAccountDetailSortOrder = 'desc';
 
     document.getElementById('detail-acc-name').innerText = acc.name;
     const displayAmount = acc.isCredit ? `-${Math.abs(acc.amount).toLocaleString()}` : acc.amount.toLocaleString();
     const amountEl = document.getElementById('detail-acc-amount');
-    amountEl.innerText = displayAmount;
-    amountEl.className = acc.isCredit ? 'amount text-red' : 'amount text-green';
+    if (amountEl) {
+        amountEl.innerText = displayAmount;
+        amountEl.className = acc.isCredit ? 'amount text-red' : 'amount text-green';
+    }
 
     if (document.getElementById('info-name')) document.getElementById('info-name').innerText = acc.name;
     if (document.getElementById('info-group')) document.getElementById('info-group').innerText = acc.group;
@@ -640,7 +691,350 @@ function openAccountDetail(index) {
     if (document.getElementById('info-is-credit')) document.getElementById('info-is-credit').checked = acc.isCredit;
     
     switchDetailTab(0);
+    renderAccountDetailTransactions();
     showPage('page-account-detail');
+}
+
+function changeAccountDetailPeriod(dir) {
+    currentAccountDetailPeriodOffset += dir;
+    renderAccountDetailTransactions();
+}
+
+function toggleAccountDetailSort() {
+    currentAccountDetailSortOrder = (currentAccountDetailSortOrder === 'desc') ? 'asc' : 'desc';
+    const arrowEl = document.getElementById('acc-detail-sort-arrow');
+    if (arrowEl) arrowEl.innerText = currentAccountDetailSortOrder === 'desc' ? '▽' : '△';
+    renderAccountDetailTransactions();
+}
+
+function quickAddRecordForCurrentAccount() {
+    const savedAccounts = JSON.parse(localStorage.getItem('koin_accounts')) || [];
+    const acc = savedAccounts[currentActiveAccountIndex];
+    resetRecordFormButtons();
+    if (acc && typeof recordState !== 'undefined') {
+        recordState.account = acc.name;
+        const btnAcc = document.getElementById('btn-select-account');
+        if (btnAcc) btnAcc.innerText = acc.name;
+    }
+    showPage('page-add-record');
+}
+
+/**
+ * 渲染帳戶明細頁的「交易明細」完整視圖（統計條 + 餘額走勢圖 + 逐筆結餘清單）
+ */
+function renderAccountDetailTransactions() {
+    const savedAccounts = JSON.parse(localStorage.getItem('koin_accounts')) || [];
+    const acc = savedAccounts[currentActiveAccountIndex];
+    if (!acc) return;
+
+    const bounds = getAccountPeriodBounds(acc.cycleDay || 31, currentAccountDetailPeriodOffset);
+    const rangeEl = document.getElementById('acc-detail-date-range');
+    if (rangeEl) rangeEl.innerText = bounds.label;
+
+    const allRecords = JSON.parse(localStorage.getItem('koin_records')) || [];
+    const parseRecTime = (r) => {
+        const dStr = (r.date || '').replace(/-/g, '/');
+        const tStr = r.time || '00:00';
+        return new Date(`${dStr} ${tStr}`).getTime() || 0;
+    };
+
+    // 1. 取得該帳戶「全部歷史紀錄」並依時間正序排列，精準計算每一筆交易當下的帳戶結餘 (Running Balance)
+    const accAllRecords = allRecords
+        .filter(r => (r.account || '錢包') === acc.name)
+        .sort((a, b) => parseRecTime(a) - parseRecTime(b) || (a.id - b.id));
+
+    let runningBal = parseFloat(acc.initialAmount) || 0;
+    if (acc.isCredit && runningBal > 0) runningBal = -runningBal;
+
+    const balanceSnapshotMap = {};
+    accAllRecords.forEach(r => {
+        const amt = parseFloat(r.amount) || 0;
+        const type = r.type || '支出';
+        if (type === '支出' || type === '應付款項' || type === '轉出') {
+            runningBal -= amt;
+        } else {
+            runningBal += amt;
+        }
+        balanceSnapshotMap[r.id] = runningBal;
+    });
+
+    // 2. 過濾出落在當前檢視週期內的交易
+    const periodRecords = accAllRecords.filter(r => {
+        if (!r.date) return false;
+        const parts = r.date.replace(/-/g, '/').split('/');
+        if (parts.length !== 3) return false;
+        const dObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
+        return dObj >= bounds.startDate && dObj <= bounds.endDate;
+    });
+
+    // 3. 統計當期各類型金額與筆數
+    let outTotal = 0, outCount = 0;
+    let inTotal = 0, inCount = 0;
+    let adjustTotal = 0, adjustCount = 0;
+
+    periodRecords.forEach(r => {
+        const amt = parseFloat(r.amount) || 0;
+        const type = r.type || '支出';
+        if (type === '支出' || type === '應付款項' || type === '轉出') {
+            outTotal += amt;
+            outCount++;
+        } else if (type === '餘額調整') {
+            adjustTotal += amt;
+            adjustCount++;
+        } else {
+            inTotal += amt;
+            inCount++;
+        }
+    });
+
+    const netTotal = inTotal + adjustTotal - outTotal;
+    const maxStat = Math.max(outTotal, inTotal, Math.abs(adjustTotal), Math.abs(netTotal), 1);
+
+    // 渲染收支統計長條區
+    const statsBox = document.getElementById('acc-detail-stats-box');
+    if (statsBox) {
+        let rowsHTML = '';
+        if (outCount > 0 || (inCount === 0 && adjustCount === 0)) {
+            const w = Math.max(outTotal > 0 ? 4 : 0, Math.round((outTotal / maxStat) * 100));
+            rowsHTML += `
+                <div class="trends-stat-row">
+                    <div class="trends-stat-left"><span>支出</span><span class="badge badge-red">${outCount}</span></div>
+                    <div class="trends-stat-right">
+                        <div class="trends-bar-track"><div class="trends-bar-fill fill-red" style="width: ${w}%;"></div></div>
+                        <span class="text-red font-bold">-$${outTotal.toLocaleString()}</span>
+                    </div>
+                </div>`;
+        }
+        if (inCount > 0) {
+            const w = Math.max(4, Math.round((inTotal / maxStat) * 100));
+            rowsHTML += `
+                <div class="trends-stat-row">
+                    <div class="trends-stat-left"><span>收入</span><span class="badge badge-green">${inCount}</span></div>
+                    <div class="trends-stat-right">
+                        <div class="trends-bar-track"><div class="trends-bar-fill fill-green" style="width: ${w}%;"></div></div>
+                        <span class="text-green font-bold">+$${inTotal.toLocaleString()}</span>
+                    </div>
+                </div>`;
+        }
+        if (adjustCount > 0) {
+            const w = Math.max(4, Math.round((Math.abs(adjustTotal) / maxStat) * 100));
+            rowsHTML += `
+                <div class="trends-stat-row">
+                    <div class="trends-stat-left"><span>餘額調整</span><span class="badge badge-blue">${adjustCount}</span></div>
+                    <div class="trends-stat-right">
+                        <div class="trends-bar-track"><div class="trends-bar-fill fill-blue" style="width: ${w}%;"></div></div>
+                        <span class="text-blue font-bold">${adjustTotal >= 0 ? '+' : '-'}$${Math.abs(adjustTotal).toLocaleString()}</span>
+                    </div>
+                </div>`;
+        }
+
+        const netW = Math.max(periodRecords.length > 0 ? 4 : 0, Math.round((Math.abs(netTotal) / maxStat) * 100));
+        const netPrefix = netTotal >= 0 ? '+' : '-';
+        rowsHTML += `
+            <div class="trends-stat-row" style="margin-top: 4px;">
+                <div class="trends-stat-left"><span style="font-weight: 700;">總計</span><span class="badge badge-purple">${periodRecords.length}</span></div>
+                <div class="trends-stat-right">
+                    <div class="trends-bar-track"><div class="trends-bar-fill" style="width: ${netW}%; background: #a78bfa;"></div></div>
+                    <span class="font-bold" style="color: #a78bfa;">${netPrefix}$${Math.abs(netTotal).toLocaleString()}</span>
+                </div>
+            </div>`;
+
+        statsBox.innerHTML = rowsHTML;
+    }
+
+    // 4. 繪製每日帳戶餘額走勢面積圖 (SVG)
+    renderAccountBalanceAreaChart(bounds, accAllRecords, periodRecords, acc);
+
+    // 5. 渲染「一般記錄 (N)」與逐筆結餘列表
+    const titleEl = document.getElementById('acc-detail-records-title');
+    if (titleEl) titleEl.innerText = `一般記錄 (${periodRecords.length})`;
+
+    const listContainer = document.getElementById('acc-detail-records-list');
+    if (!listContainer) return;
+
+    if (periodRecords.length === 0) {
+        listContainer.innerHTML = `<p style="color: #8e8e93; text-align: center; margin-top: 30px; font-size: 14px;">本期尚無交易明細</p>`;
+        return;
+    }
+
+    const displayRecords = [...periodRecords].sort((a, b) => {
+        const diff = parseRecTime(a) - parseRecTime(b) || (a.id - b.id);
+        return currentAccountDetailSortOrder === 'asc' ? diff : -diff;
+    });
+
+    const weekDays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+    let listHTML = '';
+
+    displayRecords.forEach(r => {
+        const cleanCat = String(r.category || '').trim();
+        const meta = (typeof categoryMetaMap !== 'undefined' && categoryMetaMap[cleanCat])
+            ? categoryMetaMap[cleanCat]
+            : { icon: 'tag', bgClass: 'i-shopping' };
+
+        const isExpense = (r.type === '支出' || r.type === '應付款項' || r.type === '轉出');
+        const amtColor = isExpense ? '#fb7185' : '#4ade80';
+        const amtText = `${isExpense ? '' : '+'}$${parseFloat(r.amount).toLocaleString()}`;
+
+        // 顯示名稱：若有設定商家優先顯示商家名（如全家），否則顯示分類名（如健身、午餐）
+        const primaryTitle = (r.merchant && r.merchant.trim() !== '') ? r.merchant.trim() : cleanCat;
+        const subNote = r.note ? r.note : (r.merchant ? cleanCat : '無備註');
+
+        // 計算星期幾
+        let weekDayStr = '';
+        const parts = (r.date || '').replace(/-/g, '/').split('/');
+        if (parts.length === 3) {
+            const dObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+            if (!isNaN(dObj.getDay())) weekDayStr = ` ${weekDays[dObj.getDay()]}`;
+        }
+        const dateTimeHeader = `${r.date || ''}${weekDayStr} ${r.time || ''}`.trim();
+
+        // 取得該筆交易當下的帳戶結餘快照
+        const snapBal = balanceSnapshotMap[r.id] !== undefined ? balanceSnapshotMap[r.id] : 0;
+        const snapText = `${snapBal < 0 ? '-' : ''}$${Math.abs(snapBal).toLocaleString()}`;
+
+        listHTML += `
+            <div onclick="openRecordSummary(${r.id})" style="margin-bottom: 18px; cursor: pointer;">
+                <!-- 頂部：左側日期時間 / 右側當下帳戶結餘 -->
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px;">
+                    <span style="color: #d1d1d6; font-weight: 600;">${dateTimeHeader}</span>
+                    <span style="color: #8e8e93; font-weight: 600;">${snapText}</span>
+                </div>
+
+                <!-- 主列：左側圖示+商家或分類+備註 / 右側金額+專案帳戶膠囊 -->
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
+                    <div style="display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0;">
+                        <div class="cate-icon-wrapper ${meta.bgClass}" style="width: 44px; height: 44px; margin: 0; border-radius: 50%; flex-shrink: 0;">
+                            <i data-lucide="${meta.icon}" style="width: 20px; height: 20px;"></i>
+                        </div>
+                        <div style="min-width: 0;">
+                            <div style="font-size: 16px; font-weight: 700; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${primaryTitle}</div>
+                            <div style="font-size: 12px; color: #8e8e93; margin-top: 3px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${subNote}</div>
+                        </div>
+                    </div>
+
+                    <div style="text-align: right; flex-shrink: 0;">
+                        <div style="font-size: 17px; font-weight: 700; color: ${amtColor}; margin-bottom: 5px;">${amtText}</div>
+                        <div style="display: flex; gap: 5px; justify-content: flex-end;">
+                            <span style="border: 1px solid rgba(255,255,255,0.18); color: #a1a1aa; font-size: 10px; padding: 1px 7px; border-radius: 10px;">${r.project || '生活開銷'}</span>
+                            <span style="border: 1px solid rgba(255,255,255,0.18); color: #a1a1aa; font-size: 10px; padding: 1px 7px; border-radius: 10px;">${acc.name}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    });
+
+    listContainer.innerHTML = listHTML;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+/**
+ * 繪製帳戶每日餘額走勢面積圖 (SVG)
+ */
+function renderAccountBalanceAreaChart(bounds, accAllRecords, periodRecords, acc) {
+    const svg = document.getElementById('acc-detail-balance-svg');
+    if (!svg) return;
+
+    // 計算區間開始前的期初餘額
+    let startBal = parseFloat(acc.initialAmount) || 0;
+    if (acc.isCredit && startBal > 0) startBal = -startBal;
+
+    accAllRecords.forEach(r => {
+        if (!r.date) return;
+        const parts = r.date.replace(/-/g, '/').split('/');
+        if (parts.length !== 3) return;
+        const dObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10), 12, 0, 0);
+        if (dObj < bounds.startDate) {
+            const amt = parseFloat(r.amount) || 0;
+            const isOut = (r.type === '支出' || r.type === '應付款項' || r.type === '轉出');
+            startBal += isOut ? -amt : amt;
+        }
+    });
+
+    // 建立區間內每一天的餘額序列
+    const dailyPoints = [];
+    const cursor = new Date(bounds.startDate);
+    let running = startBal;
+
+    while (cursor <= bounds.endDate) {
+        const y = cursor.getFullYear();
+        const m = cursor.getMonth() + 1;
+        const d = cursor.getDate();
+
+        periodRecords.forEach(r => {
+            const parts = (r.date || '').replace(/-/g, '/').split('/');
+            if (parts.length === 3 && parseInt(parts[0], 10) === y && parseInt(parts[1], 10) === m && parseInt(parts[2], 10) === d) {
+                const amt = parseFloat(r.amount) || 0;
+                const isOut = (r.type === '支出' || r.type === '應付款項' || r.type === '轉出');
+                running += isOut ? -amt : amt;
+            }
+        });
+
+        dailyPoints.push({ label: `${m}/${d}`, val: running });
+        cursor.setDate(cursor.getDate() + 1);
+    }
+
+    if (dailyPoints.length === 0) return;
+
+    const vals = dailyPoints.map(p => p.val);
+    let maxVal = Math.max(...vals);
+    let minVal = Math.min(...vals);
+    if (maxVal === minVal) {
+        maxVal += 1000;
+        minVal -= 1000;
+    }
+    const span = maxVal - minVal;
+
+    const chartLeft = 42;
+    const chartRight = 332;
+    const chartTop = 14;
+    const chartBottom = 96;
+    const chartW = chartRight - chartLeft;
+    const chartH = chartBottom - chartTop;
+
+    const formatK = (v) => {
+        if (Math.abs(v) >= 1000) return `${Math.round(v / 1000)}K`;
+        return `${Math.round(v)}`;
+    };
+
+    const midVal = (maxVal + minVal) / 2;
+    const yLabels = [
+        { y: chartTop + 4, text: formatK(maxVal) },
+        { y: chartTop + chartH / 2 + 4, text: formatK(midVal) },
+        { y: chartBottom, text: formatK(minVal) }
+    ];
+
+    const coords = dailyPoints.map((pt, idx) => {
+        const x = chartLeft + (dailyPoints.length > 1 ? (idx / (dailyPoints.length - 1)) * chartW : 0);
+        const ratio = (pt.val - minVal) / span;
+        const y = chartBottom - ratio * chartH;
+        return { x: x.toFixed(1), y: y.toFixed(1), label: pt.label };
+    });
+
+    const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x} ${c.y}`).join(' ');
+    const areaPath = `${linePath} L ${coords[coords.length - 1].x} ${chartBottom} L ${coords[0].x} ${chartBottom} Z`;
+
+    const stepIdx = Math.max(1, Math.floor((coords.length - 1) / 3));
+    const xTickIndices = [0, stepIdx, stepIdx * 2, coords.length - 1];
+
+    svg.innerHTML = `
+        <defs>
+            <linearGradient id="accBalGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.45"/>
+                <stop offset="100%" stop-color="#a78bfa" stop-opacity="0.02"/>
+            </linearGradient>
+        </defs>
+        ${yLabels.map(yl => `
+            <line x1="${chartLeft}" y1="${yl.y - 4}" x2="${chartRight}" y2="${yl.y - 4}" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+            <text x="34" y="${yl.y}" fill="#8e8e93" font-size="11" text-anchor="end">${yl.text}</text>
+        `).join('')}
+        <path d="${areaPath}" fill="url(#accBalGrad)"/>
+        <path d="${linePath}" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        ${xTickIndices.map(idx => {
+            const c = coords[idx];
+            return c ? `<text x="${c.x}" y="116" fill="#8e8e93" font-size="11" text-anchor="middle">${c.label}</text>` : '';
+        }).join('')}
+    `;
 }
 
 function switchDetailTab(tabIndex) {
