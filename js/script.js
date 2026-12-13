@@ -456,7 +456,7 @@ function selectCategory(categoryName, parentType) {
 }
 
 /**
- * 計算機引擎
+ * 計算機引擎 (新增記錄頁專用算式記憶字串，與調整餘額計算機採用相同運算核心)
  */
 let recordCalcExpression = '';
 
@@ -482,7 +482,7 @@ function toggleCalculator(show) {
 }
 
 /**
- * 新增記錄頁計算機按鍵處理
+ * 新增記錄頁計算機按鍵處理 (與調整餘額頁 pressAdjCalc 邏輯完全一致)
  */
 function pressCalc(key) {
     const operators = ['+', '-', '×', '÷'];
@@ -539,13 +539,14 @@ function updateRecordCalcDisplay() {
     const displayEl = document.getElementById('record-amount-display');
     const opIndicator = document.getElementById('calc-operator-indicator');
     const subAmountEl = document.getElementById('selected-card-amount-sub');
+    const isIncome = (recordState.type === '收入' || recordState.type === '應收款項');
 
     if (!displayEl) return;
 
     if (recordCalcExpression === '') {
         displayEl.innerText = '0';
         if (opIndicator) opIndicator.innerText = '';
-        if (subAmountEl) subAmountEl.innerText = '$0';
+        if (subAmountEl) subAmountEl.innerText = `${isIncome ? '+' : ''}$0`;
         return;
     }
 
@@ -564,7 +565,7 @@ function updateRecordCalcDisplay() {
     const evaluated = evaluateAdjExpression(recordCalcExpression);
     const previewVal = (evaluated !== null) ? Math.max(0, evaluated) : 0;
     if (subAmountEl) {
-        subAmountEl.innerText = `$${previewVal.toLocaleString()}`;
+        subAmountEl.innerText = `${isIncome ? '+' : ''}$${previewVal.toLocaleString()}`;
     }
 }
 
@@ -656,6 +657,24 @@ function saveRecord() {
     resetRecordFormButtons();
 }
 
+function updateAmountDisplay() {
+    const amountElements = document.querySelectorAll('.amount-val');
+    
+    amountElements.forEach(el => {
+        const rawValue = parseFloat(el.getAttribute('data-value')) || 0;
+        
+        if (isAmountHidden) {
+            el.innerText = '••••••';
+        } else {
+            if (el.id === 'total-balance' || el.id === 'total-assets' || el.id === 'total-debts') {
+                el.innerText = Math.abs(rawValue).toLocaleString();
+            } else {
+                const prefix = rawValue < 0 ? '-' : (el.parentNode.classList.contains('account-group-header') ? '+' : '');
+                el.innerText = `${prefix}${Math.abs(rawValue).toLocaleString()}`;
+            }
+        }
+    });
+}
 
 // 帳戶明細頁狀態管理
 let currentAccountDetailPeriodOffset = 0; // 0 = 當期, -1 = 上期, 1 = 下一期
