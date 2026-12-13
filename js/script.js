@@ -620,9 +620,6 @@ function updateAmountDisplay() {
     });
 }
 
-/**
- * 帳戶明細相關
- */
 function openAccountDetail(index) {
     const savedAccounts = JSON.parse(localStorage.getItem('koin_accounts')) || [];
     const acc = savedAccounts[index];
@@ -639,6 +636,7 @@ function openAccountDetail(index) {
     if (document.getElementById('info-name')) document.getElementById('info-name').innerText = acc.name;
     if (document.getElementById('info-group')) document.getElementById('info-group').innerText = acc.group;
     if (document.getElementById('info-initial')) document.getElementById('info-initial').innerText = (acc.initialAmount || 0).toLocaleString();
+    if (document.getElementById('info-cycle')) document.getElementById('info-cycle').innerText = getAccountCycleRange(acc.cycleDay || 31);
     if (document.getElementById('info-is-credit')) document.getElementById('info-is-credit').checked = acc.isCredit;
     
     switchDetailTab(0);
@@ -669,15 +667,20 @@ function saveAccount() {
     const groupElement = document.getElementById('selected-group-text');
     const group = groupElement ? groupElement.innerText.replace('chevron-right', '').trim() : '未分組';
     const isCredit = document.getElementById('in-is-credit').checked;
+    const cycleSlider = document.getElementById('cycle-slider');
+    const cycleDay = cycleSlider ? parseInt(cycleSlider.value, 10) : 31;
 
     if (!name) { alert('請輸入帳戶名稱'); return; }
 
+    const initVal = parseFloat(amountInput) || 0;
     const savedAccounts = JSON.parse(localStorage.getItem('koin_accounts')) || [];
     const newAccount = { 
         name, 
-        amount: parseFloat(amountInput) || 0, 
+        amount: initVal,
+        initialAmount: initVal,
         group: group, 
         isCredit,
+        cycleDay: cycleDay,
         id: Date.now() 
     };
 
@@ -803,6 +806,53 @@ function openCyclePicker() {
     const currentVal = slider ? slider.value : '31';
     updateCycleText(currentVal);
     openModal('cycle-picker-modal');
+}
+
+/**
+ * 依據系統當前日期與結帳日設定，動態計算帳戶當月帳單週期起訖區間
+ * @param {Number|String} cycleVal 結帳日 (1~30 為每月幾號，31 為每月月底)
+ * @returns {String} 例如 '2026/12/01 – 2026/12/31'
+ */
+function getAccountCycleRange(cycleVal = 31) {
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth() + 1; // 1 ~ 12
+    const curDay = now.getDate();
+    const pad = (n) => String(n).padStart(2, '0');
+
+    const val = parseInt(cycleVal, 10) || 31;
+
+    // 1. 每月月底：直接取系統當月 1 號至當月最後一天
+    if (val === 31) {
+        const lastDayOfCurMonth = new Date(curYear, curMonth, 0).getDate();
+        return `${curYear}/${pad(curMonth)}/01 – ${curYear}/${pad(curMonth)}/${pad(lastDayOfCurMonth)}`;
+    }
+
+    // 2. 指定結帳日 (例如每月 15 號)：依據今天日期決定落在哪一期區間
+    let startDate, endDate;
+    if (curDay <= val) {
+        // 尚未超過本月結帳日 -> 上月結帳日 ~ 本月結帳日
+        const prevMonthDate = new Date(curYear, curMonth - 2, 1);
+        const pYear = prevMonthDate.getFullYear();
+        const pMonth = prevMonthDate.getMonth() + 1;
+        const maxPrevDay = new Date(pYear, pMonth, 0).getDate();
+        const maxCurDay = new Date(curYear, curMonth, 0).getDate();
+
+        startDate = `${pYear}/${pad(pMonth)}/${pad(Math.min(val, maxPrevDay))}`;
+        endDate = `${curYear}/${pad(curMonth)}/${pad(Math.min(val, maxCurDay))}`;
+    } else {
+        // 已超過本月結帳日 -> 本月結帳日 ~ 下月結帳日
+        const nextMonthDate = new Date(curYear, curMonth, 1);
+        const nYear = nextMonthDate.getFullYear();
+        const nMonth = nextMonthDate.getMonth() + 1;
+        const maxCurDay = new Date(curYear, curMonth, 0).getDate();
+        const maxNextDay = new Date(nYear, nMonth, 0).getDate();
+
+        startDate = `${curYear}/${pad(curMonth)}/${pad(Math.min(val, maxCurDay))}`;
+        endDate = `${nYear}/${pad(nMonth)}/${pad(Math.min(val, maxNextDay))}`;
+    }
+
+    return `${startDate} – ${endDate}`;
 }
 
 function updateCycleText(val) {
