@@ -23,6 +23,30 @@
 
         /* 修正導覽列的安全區域 (iOS) */
         .tab-bar { padding-bottom: env(safe-area-inset-bottom); }
+
+        /* 統一 4×5 計算機鍵盤樣式 (供新增記錄頁與調整餘額頁共用) */
+        @keyframes adjCursorBlink {
+            0%, 49% { opacity: 1; }
+            50%, 100% { opacity: 0; }
+        }
+        .adj-key-btn {
+            background: #232332;
+            border: none;
+            border-radius: 12px;
+            color: #ffffff;
+            font-size: 21px;
+            font-weight: 600;
+            height: 48px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            user-select: none;
+            transition: background 0.12s;
+        }
+        .adj-key-btn:active { background: #38384e; }
+        .adj-key-btn.op { color: #d1d1d6; font-size: 22px; }
+        .adj-key-btn.confirm { background: #2c2c3e; color: #ffffff; }
     </style>
 </head>
 <body>
@@ -92,7 +116,7 @@
                             <span class="slider"></span>
                         </label>
                     </div>
-                   <div id="credit-extra-fields" style="display: none;">
+                    <div id="credit-extra-fields" style="display: none;">
                         <div class="form-row sub-row" onclick="openDueDateModal()">
                             <label>— 繳款期限</label>
                             <span id="due-date-display" class="clickable-val text-blue">尚未設定 <i data-lucide="chevron-right" class="s-icon"></i></span>
@@ -134,7 +158,7 @@
             </div>
             
             <div class="content-scroll no-scrollbar" style="padding-bottom: 100px;">
-                <!-- 頁籤 0：交易明細  -->
+                <!-- 頁籤 0：交易明細 -->
                 <div id="tab-content-transactions" style="padding: 12px 15px;">
                     <!-- 1. 帳單週期切換列 -->
                     <div style="display: flex; justify-content: space-between; align-items: center; background: #1c1c28; padding: 10px 16px; border-radius: 12px; margin-bottom: 14px; font-size: 14px; font-weight: 600;">
@@ -201,7 +225,8 @@
                                 <input type="checkbox" id="info-is-credit" disabled>
                                 <span class="slider"></span>
                             </label>
-                            <div id="info-credit-extra" style="display: none;">
+                        </div>
+                        <div id="info-credit-extra" style="display: none;">
                             <div class="form-row">
                                 <label>— 繳款期限</label>
                                 <span id="info-due-date" class="text-muted">尚未設定</span>
@@ -214,9 +239,10 @@
                                 <label>— 額度共用</label>
                                 <span id="info-share-limit" class="text-muted">未共用</span>
                             </div>
-                        </div> 
+                        </div>
                     </div>
                 </div>
+            </div>
         </section>
 
         <!-- ==================== 4. 專案總覽頁 ==================== -->
@@ -1667,15 +1693,6 @@
                     <div class="option-item" onclick="enterDueDetail('fixed')">每月固定第幾日</div>
                     <div class="option-item" onclick="enterDueDetail('offset')">結帳日後第幾日</div>
                 </div>
-
-                <!-- 信用額度共用對象選擇彈窗 -->
-        <div id="share-limit-modal" class="modal-overlay" style="display: none;" onclick="closeModal('share-limit-modal')">
-            <div class="modal-content" onclick="event.stopPropagation()">
-                <div class="modal-header">選擇額度共用帳戶</div>
-                <div class="modal-options" id="share-limit-options" style="max-height: 240px; overflow-y: auto;"></div>
-                <div class="modal-footer"><button onclick="closeModal('share-limit-modal')">取消</button></div>
-            </div>
-        </div>
                 <div id="due-detail-picker" style="display: none;">
                     <div class="picker-container no-scrollbar" id="picker-scroll-list"></div>
                     <div class="modal-footer" style="border:none;">
@@ -1686,6 +1703,15 @@
                 <div class="modal-footer" id="due-mode-footer" style="border:none;">
                     <button onclick="closeModal('due-date-modal')">取消</button>
                 </div>
+            </div>
+        </div>
+
+        <!-- 信用額度共用對象選擇彈窗 (已移出 due-date-modal) -->
+        <div id="share-limit-modal" class="modal-overlay" style="display: none;" onclick="closeModal('share-limit-modal')">
+            <div class="modal-content" onclick="event.stopPropagation()">
+                <div class="modal-header">選擇額度共用帳戶</div>
+                <div class="modal-options" id="share-limit-options" style="max-height: 240px; overflow-y: auto;"></div>
+                <div class="modal-footer"><button onclick="closeModal('share-limit-modal')">取消</button></div>
             </div>
         </div>
 
@@ -1994,31 +2020,6 @@
                     <button type="button" class="adj-key-btn confirm" onclick="saveAdjustedBalance()"><i data-lucide="check" style="width: 22px; height: 22px;"></i></button>
                 </div>
             </div>
-
-            <style>
-                @keyframes adjCursorBlink {
-                    0%, 49% { opacity: 1; }
-                    50%, 100% { opacity: 0; }
-                }
-                .adj-key-btn {
-                    background: #232332;
-                    border: none;
-                    border-radius: 12px;
-                    color: #ffffff;
-                    font-size: 21px;
-                    font-weight: 600;
-                    height: 48px;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    cursor: pointer;
-                    user-select: none;
-                    transition: background 0.12s;
-                }
-                .adj-key-btn:active { background: #38384e; }
-                .adj-key-btn.op { color: #d1d1d6; font-size: 22px; }
-                .adj-key-btn.confirm { background: #2c2c3e; color: #ffffff; }
-            </style>
         </section>
 
         <!-- 儲存成功打勾動畫浮層 -->
