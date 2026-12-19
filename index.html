@@ -92,10 +92,25 @@
                             <span class="slider"></span>
                         </label>
                     </div>
-                    <div id="credit-extra-fields" style="display: none;">
+                   <div id="credit-extra-fields" style="display: none;">
                         <div class="form-row sub-row" onclick="openDueDateModal()">
                             <label>— 繳款期限</label>
                             <span id="due-date-display" class="clickable-val text-blue">尚未設定 <i data-lucide="chevron-right" class="s-icon"></i></span>
+                        </div>
+                        <div class="form-row sub-row">
+                            <label>— 信用額度</label>
+                            <input type="number" id="in-credit-limit" placeholder="例如 80000" class="text-right">
+                        </div>
+                        <div class="form-row sub-row">
+                            <label>— 額度共用</label>
+                            <label class="switch">
+                                <input type="checkbox" id="in-share-limit" onchange="toggleShareLimitFields()">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="form-row sub-row" id="share-limit-target-row" style="display: none;" onclick="openShareLimitModal()">
+                            <label style="padding-left: 16px; color: #8e8e93;">└ 共用對象</label>
+                            <span id="share-limit-target-display" class="clickable-val text-blue">選擇信用帳戶 <i data-lucide="chevron-right" class="s-icon"></i></span>
                         </div>
                     </div>
                 </div>
@@ -186,11 +201,22 @@
                                 <input type="checkbox" id="info-is-credit" disabled>
                                 <span class="slider"></span>
                             </label>
-                        </div>
+                            <div id="info-credit-extra" style="display: none;">
+                            <div class="form-row">
+                                <label>— 繳款期限</label>
+                                <span id="info-due-date" class="text-muted">尚未設定</span>
+                            </div>
+                            <div class="form-row">
+                                <label>— 信用額度</label>
+                                <span id="info-credit-limit" class="text-muted">0</span>
+                            </div>
+                            <div class="form-row">
+                                <label>— 額度共用</label>
+                                <span id="info-share-limit" class="text-muted">未共用</span>
+                            </div>
+                        </div> 
                     </div>
                 </div>
-            </div>
-          
         </section>
 
         <!-- ==================== 4. 專案總覽頁 ==================== -->
@@ -1641,6 +1667,15 @@
                     <div class="option-item" onclick="enterDueDetail('fixed')">每月固定第幾日</div>
                     <div class="option-item" onclick="enterDueDetail('offset')">結帳日後第幾日</div>
                 </div>
+
+                <!-- 信用額度共用對象選擇彈窗 -->
+        <div id="share-limit-modal" class="modal-overlay" style="display: none;" onclick="closeModal('share-limit-modal')">
+            <div class="modal-content" onclick="event.stopPropagation()">
+                <div class="modal-header">選擇額度共用帳戶</div>
+                <div class="modal-options" id="share-limit-options" style="max-height: 240px; overflow-y: auto;"></div>
+                <div class="modal-footer"><button onclick="closeModal('share-limit-modal')">取消</button></div>
+            </div>
+        </div>
                 <div id="due-detail-picker" style="display: none;">
                     <div class="picker-container no-scrollbar" id="picker-scroll-list"></div>
                     <div class="modal-footer" style="border:none;">
