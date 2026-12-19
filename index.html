@@ -47,6 +47,56 @@
         .adj-key-btn:active { background: #38384e; }
         .adj-key-btn.op { color: #d1d1d6; font-size: 22px; }
         .adj-key-btn.confirm { background: #2c2c3e; color: #ffffff; }
+
+        /* 上下捲動滾輪選取器 (iOS Wheel Picker 風格) */
+        .wheel-picker-wrapper {
+            position: relative;
+            height: 220px; /* 一次顯示 5 列，每列 44px */
+            overflow: hidden;
+            margin: 12px 0;
+            -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 35%, black 65%, transparent 100%);
+            mask-image: linear-gradient(to bottom, transparent 0%, black 35%, black 65%, transparent 100%);
+        }
+        .wheel-picker-highlight {
+            position: absolute;
+            top: 88px; /* (220 - 44) / 2 */
+            left: 16px;
+            right: 16px;
+            height: 44px;
+            background: rgba(93, 93, 255, 0.16);
+            border-top: 1px solid rgba(93, 93, 255, 0.5);
+            border-bottom: 1px solid rgba(93, 93, 255, 0.5);
+            border-radius: 10px;
+            pointer-events: none;
+            z-index: 1;
+        }
+        .wheel-picker-scroll {
+            height: 100%;
+            overflow-y: auto;
+            scroll-snap-type: y mandatory;
+            scroll-behavior: smooth;
+            position: relative;
+            z-index: 2;
+        }
+        .wheel-picker-spacer {
+            height: 88px; /* 上下各留 2 格空白，確保第 1 與 31 都能置中 */
+        }
+        .wheel-picker-item {
+            height: 44px;
+            line-height: 44px;
+            text-align: center;
+            font-size: 16px;
+            color: #8e8e93;
+            scroll-snap-align: center;
+            cursor: pointer;
+            transition: color 0.15s, font-size 0.15s, font-weight 0.15s;
+            user-select: none;
+        }
+        .wheel-picker-item.selected {
+            color: #ffffff;
+            font-size: 19px;
+            font-weight: 700;
+        }
     </style>
 </head>
 <body>
@@ -1693,11 +1743,15 @@
                     <div class="option-item" onclick="enterDueDetail('fixed')">每月固定第幾日</div>
                     <div class="option-item" onclick="enterDueDetail('offset')">結帳日後第幾日</div>
                 </div>
-                <div id="due-detail-picker" style="display: none;">
-                    <div class="picker-container no-scrollbar" id="picker-scroll-list"></div>
-                    <div class="modal-footer" style="border:none;">
-                        <button onclick="backToDueMode()">返回</button>
-                        <button class="btn-confirm" style="background: #39394d;" onclick="confirmDueDate()">確定</button>
+               <div id="due-detail-picker" style="display: none;">
+                    <div id="due-detail-subtitle" style="text-align: center; color: #a78bfa; font-size: 13px; font-weight: 600; margin-top: 8px;">每月固定第幾日</div>
+                    <div class="wheel-picker-wrapper">
+                        <div class="wheel-picker-highlight"></div>
+                        <div class="wheel-picker-scroll no-scrollbar" id="picker-scroll-list"></div>
+                    </div>
+                    <div class="modal-footer" style="border:none; gap: 10px;">
+                        <button onclick="backToDueMode()" style="background: #2c2c3e; border-radius: 12px;">返回</button>
+                        <button class="btn-confirm" style="background: #5d5dff; color: #fff; border-radius: 12px;" onclick="confirmDueDate()">確定</button>
                     </div>
                 </div>
                 <div class="modal-footer" id="due-mode-footer" style="border:none;">
