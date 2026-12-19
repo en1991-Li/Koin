@@ -1426,25 +1426,73 @@ function backToDueMode() {
     document.getElementById('due-mode-footer').style.display = 'flex';
     document.getElementById('due-detail-picker').style.display = 'none';
 }
+
+const WHEEL_ITEM_HEIGHT = 44;
+
 function enterDueDetail(mode) {
     currentDueMode = mode;
     document.getElementById('due-mode-selection').style.display = 'none';
     document.getElementById('due-mode-footer').style.display = 'none';
     document.getElementById('due-detail-picker').style.display = 'block';
+
+    const subtitleEl = document.getElementById('due-detail-subtitle');
+    if (subtitleEl) {
+        subtitleEl.innerText = (mode === 'fixed') ? '每月固定第幾日' : '結帳日後第幾日';
+    }
+
     const list = document.getElementById('picker-scroll-list');
+    if (!list) return;
     list.innerHTML = '';
+
+    // 1. 頂部空白墊片 (讓第 1 天可以捲到正中央)
+    const topSpacer = document.createElement('div');
+    topSpacer.className = 'wheel-picker-spacer';
+    list.appendChild(topSpacer);
+
+    // 2. 產生 1 ~ 31 日選項
     const prefix = (mode === 'fixed') ? '每月第 ' : '結帳後 ';
     for (let i = 1; i <= 31; i++) {
         const item = document.createElement('div');
-        item.className = `picker-item ${i === selectedDueDay ? 'selected' : ''}`;
+        item.className = `wheel-picker-item ${i === selectedDueDay ? 'selected' : ''}`;
         item.innerText = `${prefix}${i} 日`;
-        item.onclick = function() {
-            document.querySelectorAll('.picker-item').forEach(p => p.classList.remove('selected'));
-            this.classList.add('selected');
-            selectedDueDay = i;
+        item.dataset.day = i;
+        item.onclick = function () {
+            list.scrollTo({
+                top: (i - 1) * WHEEL_ITEM_HEIGHT,
+                behavior: 'smooth'
+            });
         };
         list.appendChild(item);
     }
+
+    // 3. 底部空白墊片 (讓第 31 天可以捲到正中央)
+    const bottomSpacer = document.createElement('div');
+    bottomSpacer.className = 'wheel-picker-spacer';
+    list.appendChild(bottomSpacer);
+
+    // 4. 監聽捲動，即時計算目前停在中央的是第幾天並高亮
+    let scrollTimer = null;
+    list.onscroll = function () {
+        const index = Math.round(list.scrollTop / WHEEL_ITEM_HEIGHT);
+        const clampedDay = Math.max(1, Math.min(31, index + 1));
+
+        if (clampedDay !== selectedDueDay) {
+            selectedDueDay = clampedDay;
+            list.querySelectorAll('.wheel-picker-item').forEach(el => {
+                el.classList.toggle('selected', parseInt(el.dataset.day, 10) === selectedDueDay);
+            });
+        }
+
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
+            selectedDueDay = Math.max(1, Math.min(31, Math.round(list.scrollTop / WHEEL_ITEM_HEIGHT) + 1));
+        }, 120);
+    };
+
+    // 5. 開啟時自動定位到先前選取的天數
+    requestAnimationFrame(() => {
+        list.scrollTop = (selectedDueDay - 1) * WHEEL_ITEM_HEIGHT;
+    });
 }
 
 function confirmDueDate() {
