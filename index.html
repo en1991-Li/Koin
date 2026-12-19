@@ -1464,33 +1464,32 @@
                 </div>
             </div>
 
-            <div id="inline-calculator" class="inline-calc-container" style="display: none;">
-                <div class="calc-quick-bar" id="calc-quick-suggestions">
-                    <span onclick="pressCalc('137')">137</span>
-                    <span onclick="pressCalc('89')">89</span>
-                    <span onclick="pressCalc('80')">80</span>
-                    <span onclick="pressCalc('69')">69</span>
-                    <span onclick="pressCalc('20')">20</span>
-                </div>
-                <div class="calc-grid">
-                    <div class="calc-btn op" onclick="pressCalc('÷')">÷</div>
-                    <div class="calc-btn op" onclick="pressCalc('×')">×</div>
-                    <div class="calc-btn op" onclick="pressCalc('-')">-</div>
-                    <div class="calc-btn op" onclick="pressCalc('+')">+</div>
-                    <div class="calc-btn" onclick="pressCalc('7')">7</div>
-                    <div class="calc-btn" onclick="pressCalc('8')">8</div>
-                    <div class="calc-btn" onclick="pressCalc('9')">9</div>
-                    <div class="calc-btn op" onclick="pressCalc('backspace')"><i data-lucide="delete" style="width:18px;"></i></div>
-                    <div class="calc-btn" onclick="pressCalc('4')">4</div>
-                    <div class="calc-btn" onclick="pressCalc('5')">5</div>
-                    <div class="calc-btn" onclick="pressCalc('6')">6</div>
-                    <div class="calc-btn op" onclick="pressCalc('C')">C</div>
-                    <div class="calc-btn" onclick="pressCalc('1')">1</div>
-                    <div class="calc-btn" onclick="pressCalc('2')">2</div>
-                    <div class="calc-btn" onclick="pressCalc('3')">3</div>
-                    <div class="calc-btn confirm-btn" style="grid-row: span 2;" onclick="pressCalc('done')"><i data-lucide="corner-down-left" style="width:20px;"></i></div>
-                    <div class="calc-btn" style="grid-column: span 2;" onclick="pressCalc('0')">0</div>
-                    <div class="calc-btn" onclick="pressCalc('.')">.</div>
+            <div id="inline-calculator" style="display: none; position: absolute; bottom: 0; left: 0; right: 0; background: #181822; padding: 10px 10px calc(12px + env(safe-area-inset-bottom)) 10px; border-top-left-radius: 20px; border-top-right-radius: 20px; z-index: 9999; box-shadow: 0 -6px 24px rgba(0,0,0,0.5);">
+                <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;">
+                    <button type="button" class="adj-key-btn op" onclick="pressCalc('÷')">÷</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressCalc('×')">×</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressCalc('-')">−</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressCalc('+')">+</button>
+
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('7')">7</button>
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('8')">8</button>
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('9')">9</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressCalc('backspace')"><i data-lucide="delete" style="width: 20px; height: 20px;"></i></button>
+
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('4')">4</button>
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('5')">5</button>
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('6')">6</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressCalc('C')">C</button>
+
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('1')">1</button>
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('2')">2</button>
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('3')">3</button>
+                    <button type="button" class="adj-key-btn op" onclick="pressCalc('eval')"><i data-lucide="corner-down-left" style="width: 20px; height: 20px;"></i></button>
+
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('.')">.</button>
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('0')">0</button>
+                    <button type="button" class="adj-key-btn" onclick="pressCalc('00')">00</button>
+                    <button type="button" class="adj-key-btn confirm" onclick="pressCalc('done')"><i data-lucide="check" style="width: 22px; height: 22px;"></i></button>
                 </div>
             </div>
         </section>
