@@ -240,60 +240,77 @@
                     <div id="acc-detail-records-list"></div>
                 </div>
 
-                <!-- 頁籤 1：帳戶資訊 -->
-                <div id="tab-content-info" style="padding: 0 15px; display: none;">
+                <!-- 頁籤 1：帳戶資訊 (支援全欄位編輯：現金 & 信用卡皆適用) -->
+                <div id="tab-content-info" style="padding: 0 15px 40px 15px; display: none;">
                     <div class="detail-hero">
                         <div class="label">餘額 TWD</div>
                         <div class="amount" id="detail-acc-amount">0</div>
-                        <p style="color: #8a8a8e; font-size: 12px; margin-top: 8px;">帳戶基本設定與結算資訊</p>
+                        <p style="color: #8a8a8e; font-size: 12px; margin-top: 8px;">點擊下方欄位可直接修改帳戶設定</p>
                     </div>
 
-                    <div class="form-group" style="background: transparent;">
+                    <div class="form-group" style="background: #1c1c28; border-radius: 16px; padding: 0 16px;">
                         <div class="form-row">
                             <label>名稱</label>
-                            <span id="info-name" class="text-muted">錢包</span>
+                            <input type="text" id="info-name-input" class="text-right" placeholder="輸入帳戶名稱" style="color: #fff; background: transparent; border: none; outline: none; font-size: 15px;">
                         </div>
                         <div class="form-row">
                             <label>主幣種</label>
                             <span class="text-muted">TWD</span>
                         </div>
-                        <div class="form-row">
+                        <div class="form-row" onclick="openInfoGroupPicker()" style="cursor: pointer;">
                             <label>帳戶分組</label>
-                            <span id="info-group" class="text-muted">現金</span>
+                            <span id="info-group" class="clickable-val">現金 <i data-lucide="chevron-right" class="s-icon"></i></span>
                         </div>
                         <div class="form-row">
                             <label>初始金額</label>
-                            <span id="info-initial" class="text-muted">0</span>
+                            <input type="number" id="info-initial-input" class="text-right" value="0" style="color: #fff; background: transparent; border: none; outline: none; font-size: 15px;">
                         </div>
-                        <div class="form-row">
+                        <div class="form-row" onclick="openInfoCyclePicker()" style="cursor: pointer;">
                             <label>帳單週期</label>
-                            <span id="info-cycle" class="text-muted">2026/12/01 – 2026/12/31</span>
+                            <span id="info-cycle" class="clickable-val">2026/12/01 – 2026/12/31 <i data-lucide="chevron-right" class="s-icon"></i></span>
                         </div>
                         <div class="form-row">
                             <label>信用帳戶</label>
                             <label class="switch">
-                                <input type="checkbox" id="info-is-credit" disabled>
+                                <input type="checkbox" id="info-is-credit" onchange="toggleInfoCreditFields()">
                                 <span class="slider"></span>
                             </label>
                         </div>
+
+                        <!-- 信用帳戶專屬可編輯區 -->
                         <div id="info-credit-extra" style="display: none;">
-                            <div class="form-row">
+                            <div class="form-row" onclick="openInfoDueDateModal()" style="cursor: pointer;">
                                 <label>— 繳款期限</label>
-                                <span id="info-due-date" class="text-muted">尚未設定</span>
+                                <span id="info-due-date" class="clickable-val text-blue">尚未設定 <i data-lucide="chevron-right" class="s-icon"></i></span>
                             </div>
                             <div class="form-row">
                                 <label>— 信用額度</label>
-                                <span id="info-credit-limit" class="text-muted">0</span>
+                                <input type="number" id="info-credit-limit-input" class="text-right" placeholder="例如 80000" style="color: #fff; background: transparent; border: none; outline: none; font-size: 15px;">
                             </div>
                             <div class="form-row">
                                 <label>— 額度共用</label>
-                                <span id="info-share-limit" class="text-muted">未共用</span>
+                                <label class="switch">
+                                    <input type="checkbox" id="info-share-limit" onchange="toggleInfoShareLimitFields()">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            <div class="form-row" id="info-share-limit-target-row" style="display: none; cursor: pointer;" onclick="openInfoShareLimitModal()">
+                                <label style="padding-left: 16px; color: #8e8e93;">└ 共用對象</label>
+                                <span id="info-share-limit-target" class="clickable-val text-blue">選擇信用帳戶 <i data-lucide="chevron-right" class="s-icon"></i></span>
                             </div>
                         </div>
                     </div>
-                </div>
-            </div>
-        </section>
+
+                           <!-- 儲存變更按鈕 -->
+                           <button type="button" onclick="saveAccountInfoChanges()" style="width: 100%; margin-top: 18px; padding: 14px; border: none; border-radius: 14px; background: #5d5dff; color: #ffffff; font-size: 16px; font-weight: 700; cursor: pointer;">
+                           儲存帳戶變更
+                           </button>
+                       </div>
+                   </div>
+               </div>
+           </div>
+       </div>
+</section>
 
         <!-- ==================== 4. 專案總覽頁 ==================== -->
         <section id="page-projects" class="page">
