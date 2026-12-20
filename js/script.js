@@ -723,6 +723,18 @@ function getAccountPeriodBounds(cycleVal = 31, periodOffset = 0) {
 /**
  * 開啟帳戶明細頁
  */
+// 帳戶資訊編輯模式暫存狀態
+let _isEditingAccountInfo = false;
+let _infoEditState = {
+    group: '現金',
+    cycleDay: 31,
+    dueDateMode: 'fixed',
+    dueDateDay: 1,
+    dueDateText: '尚未設定',
+    isShareLimit: false,
+    shareLimitWith: ''
+};
+
 function openAccountDetail(index) {
     const savedAccounts = JSON.parse(localStorage.getItem('koin_accounts')) || [];
     const acc = savedAccounts[index];
@@ -740,31 +752,49 @@ function openAccountDetail(index) {
         amountEl.className = acc.isCredit ? 'amount text-red' : 'amount text-green';
     }
 
-    if (document.getElementById('info-name')) document.getElementById('info-name').innerText = acc.name;
-    if (document.getElementById('info-group')) document.getElementById('info-group').innerText = acc.group;
-    if (document.getElementById('info-initial')) document.getElementById('info-initial').innerText = (acc.initialAmount || 0).toLocaleString();
-    if (document.getElementById('info-cycle')) document.getElementById('info-cycle').innerText = getAccountCycleRange(acc.cycleDay || 31);
-    if (document.getElementById('info-is-credit')) document.getElementById('info-is-credit').checked = acc.isCredit;
-    
-    // 顯示信用帳戶專屬資訊
+    // 同步初始化「帳戶資訊」編輯暫存狀態
+    _infoEditState = {
+        group: acc.group || '現金',
+        cycleDay: parseInt(acc.cycleDay, 10) || 31,
+        dueDateMode: acc.dueDateMode || 'fixed',
+        dueDateDay: parseInt(acc.dueDateDay, 10) || 1,
+        dueDateText: acc.dueDateText || '尚未設定',
+        isShareLimit: !!acc.isShareLimit,
+        shareLimitWith: acc.shareLimitWith || ''
+    };
+
+    // 反填所有可編輯欄位
+    const nameInput = document.getElementById('info-name-input');
+    const groupEl = document.getElementById('info-group');
+    const initInput = document.getElementById('info-initial-input');
+    const cycleEl = document.getElementById('info-cycle');
+    const creditCk = document.getElementById('info-is-credit');
     const infoCreditExtra = document.getElementById('info-credit-extra');
-    if (infoCreditExtra) {
-        infoCreditExtra.style.display = acc.isCredit ? 'block' : 'none';
-        if (acc.isCredit) {
-            if (document.getElementById('info-due-date')) {
-                document.getElementById('info-due-date').innerText = acc.dueDateText || '尚未設定';
-            }
-            if (document.getElementById('info-credit-limit')) {
-                document.getElementById('info-credit-limit').innerText = `$${(parseFloat(acc.creditLimit) || 0).toLocaleString()}`;
-            }
-            if (document.getElementById('info-share-limit')) {
-                document.getElementById('info-share-limit').innerText = acc.isShareLimit && acc.shareLimitWith
-                    ? `與「${acc.shareLimitWith}」共用`
-                    : '未共用';
-            }
-        }
+    const dueEl = document.getElementById('info-due-date');
+    const limitInput = document.getElementById('info-credit-limit-input');
+    const shareCk = document.getElementById('info-share-limit');
+    const shareRow = document.getElementById('info-share-limit-target-row');
+    const shareTargetEl = document.getElementById('info-share-limit-target');
+
+    if (nameInput) nameInput.value = acc.name || '';
+    if (groupEl) groupEl.innerHTML = `${_infoEditState.group} <i data-lucide="chevron-right" class="s-icon"></i>`;
+    if (initInput) initInput.value = parseFloat(acc.initialAmount) || 0;
+    if (cycleEl) cycleEl.innerHTML = `${getAccountCycleRange(_infoEditState.cycleDay)} <i data-lucide="chevron-right" class="s-icon"></i>`;
+    if (creditCk) creditCk.checked = !!acc.isCredit;
+    if (infoCreditExtra) infoCreditExtra.style.display = acc.isCredit ? 'block' : 'none';
+
+    if (dueEl) dueEl.innerHTML = `${_infoEditState.dueDateText} <i data-lucide="chevron-right" class="s-icon"></i>`;
+    if (limitInput) {
+        limitInput.value = acc.creditLimit || '';
+        limitInput.disabled = _infoEditState.isShareLimit;
+        limitInput.placeholder = _infoEditState.isShareLimit ? '依共用對象額度' : '例如 80000';
     }
-    
+    if (shareCk) shareCk.checked = _infoEditState.isShareLimit;
+    if (shareRow) shareRow.style.display = _infoEditState.isShareLimit ? 'flex' : 'none';
+    if (shareTargetEl) {
+        shareTargetEl.innerHTML = `${_infoEditState.shareLimitWith || '選擇信用帳戶'} <i data-lucide="chevron-right" class="s-icon"></i>`;
+    }
+
     switchDetailTab(0);
     renderAccountDetailTransactions();
     showPage('page-account-detail');
@@ -3066,4 +3096,213 @@ function saveAdjustedBalance() {
     renderAccountOverview();
     openAccountDetail(currentActiveAccountIndex);
     if (typeof refreshCurrentTrendsView === 'function') refreshCurrentTrendsView();
+}
+
+// ===== 帳戶資訊頁籤：開啟共用彈窗 =====
+function openInfoGroupPicker() {
+    _isEditingAccountInfo = true;
+    openModal('group-picker-modal');
+}
+
+function openInfoCyclePicker() {
+    _isEditingAccountInfo = true;
+    const slider = document.getElementById('cycle-slider');
+    if (slider) slider.value = _infoEditState.cycleDay || 31;
+    updateCycleText(_infoEditState.cycleDay || 31);
+    openModal('cycle-picker-modal');
+}
+
+function openInfoDueDateModal() {
+    _isEditingAccountInfo = true;
+    currentDueMode = _infoEditState.dueDateMode || 'fixed';
+    selectedDueDay = _infoEditState.dueDateDay || 1;
+    backToDueMode();
+    openModal('due-date-modal');
+}
+
+function toggleInfoCreditFields() {
+    const isCredit = document.getElementById('info-is-credit')?.checked;
+    const extra = document.getElementById('info-credit-extra');
+    if (extra) extra.style.display = isCredit ? 'block' : 'none';
+}
+
+function toggleInfoShareLimitFields() {
+    const isShare = document.getElementById('info-share-limit')?.checked;
+    _infoEditState.isShareLimit = !!isShare;
+    const row = document.getElementById('info-share-limit-target-row');
+    const limitInput = document.getElementById('info-credit-limit-input');
+    if (row) row.style.display = isShare ? 'flex' : 'none';
+    if (limitInput) {
+        limitInput.disabled = !!isShare;
+        limitInput.placeholder = isShare ? '依共用對象額度' : '例如 80000';
+    }
+}
+
+function openInfoShareLimitModal() {
+    _isEditingAccountInfo = true;
+    const container = document.getElementById('share-limit-options');
+    if (!container) return;
+
+    const savedAccounts = JSON.parse(localStorage.getItem('koin_accounts')) || [];
+    const currentAcc = savedAccounts[currentActiveAccountIndex];
+    const currentName = currentAcc ? currentAcc.name : '';
+    const creditAccounts = savedAccounts.filter(acc => acc.isCredit && acc.name !== currentName);
+
+    if (creditAccounts.length === 0) {
+        container.innerHTML = `<div class="option-item" style="color: #8e8e93; text-align: center; padding: 16px;">目前尚無其他信用帳戶可共用額度</div>`;
+    } else {
+        container.innerHTML = creditAccounts.map(acc => {
+            const safeName = acc.name.replace(/'/g, "\\'");
+            const limitVal = parseFloat(acc.creditLimit) || 0;
+            return `
+                <div class="option-item" onclick="selectShareLimitAccount('${safeName}', ${limitVal})" style="display: flex; justify-content: space-between; align-items: center;">
+                    <span>${acc.name}</span>
+                    <small style="color: #8e8e93;">額度 $${limitVal.toLocaleString()}</small>
+                </div>
+            `;
+        }).join('');
+    }
+    openModal('share-limit-modal');
+}
+
+// ===== 覆寫 4 個共用選取確認函式，自動分辨「新增帳戶」或「編輯帳戶資訊」 =====
+function selectGroup(name) {
+    if (_isEditingAccountInfo) {
+        _infoEditState.group = name;
+        const el = document.getElementById('info-group');
+        if (el) el.innerHTML = `${name} <i data-lucide="chevron-right" class="s-icon"></i>`;
+        _isEditingAccountInfo = false;
+    } else {
+        const display = document.getElementById('selected-group-text');
+        if (display) display.innerHTML = `${name} <i data-lucide="chevron-right" class="s-icon"></i>`;
+    }
+    closeModal('group-picker-modal');
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+function confirmCycle() {
+    const slider = document.getElementById('cycle-slider');
+    const val = slider ? parseInt(slider.value, 10) : 31;
+
+    if (_isEditingAccountInfo) {
+        _infoEditState.cycleDay = val;
+        const el = document.getElementById('info-cycle');
+        if (el) el.innerHTML = `${getAccountCycleRange(val)} <i data-lucide="chevron-right" class="s-icon"></i>`;
+        _isEditingAccountInfo = false;
+    } else {
+        const text = (val === 31) ? '每月月底' : `每月 ${val} 號`;
+        const displayEl = document.getElementById('main-cycle-display');
+        if (displayEl) displayEl.innerHTML = `${text} <i data-lucide="chevron-right" class="s-icon"></i>`;
+    }
+    closeModal('cycle-picker-modal');
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+function confirmDueDate() {
+    const labelText = (currentDueMode === 'fixed')
+        ? `每月固定第 ${selectedDueDay} 日`
+        : `結帳日後第 ${selectedDueDay} 日`;
+
+    if (_isEditingAccountInfo) {
+        _infoEditState.dueDateMode = currentDueMode;
+        _infoEditState.dueDateDay = selectedDueDay;
+        _infoEditState.dueDateText = labelText;
+        const el = document.getElementById('info-due-date');
+        if (el) el.innerHTML = `${labelText} <i data-lucide="chevron-right" class="s-icon"></i>`;
+        _isEditingAccountInfo = false;
+    } else {
+        selectedDueDateText = labelText;
+        const dueDisplay = document.getElementById('due-date-display');
+        if (dueDisplay) dueDisplay.innerHTML = `${labelText} <i data-lucide="chevron-right" class="s-icon"></i>`;
+    }
+    closeModal('due-date-modal');
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+function selectShareLimitAccount(name, limitVal) {
+    if (_isEditingAccountInfo) {
+        _infoEditState.shareLimitWith = name;
+        const targetEl = document.getElementById('info-share-limit-target');
+        const limitInput = document.getElementById('info-credit-limit-input');
+        if (targetEl) targetEl.innerHTML = `${name} <i data-lucide="chevron-right" class="s-icon"></i>`;
+        if (limitInput) limitInput.value = limitVal || '';
+        _isEditingAccountInfo = false;
+    } else {
+        selectedShareLimitTarget = name;
+        const displayEl = document.getElementById('share-limit-target-display');
+        const limitInput = document.getElementById('in-credit-limit');
+        if (displayEl) displayEl.innerHTML = `${name} <i data-lucide="chevron-right" class="s-icon"></i>`;
+        if (limitInput) limitInput.value = limitVal || '';
+    }
+    closeModal('share-limit-modal');
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+// ===== 儲存「帳戶資訊」頁籤的所有變更並全域連動 =====
+function saveAccountInfoChanges() {
+    let savedAccounts = JSON.parse(localStorage.getItem('koin_accounts')) || [];
+    const acc = savedAccounts[currentActiveAccountIndex];
+    if (!acc) return;
+
+    const oldName = acc.name;
+    const oldInit = parseFloat(acc.initialAmount) || 0;
+    const newName = (document.getElementById('info-name-input')?.value || '').trim();
+    const newInit = parseFloat(document.getElementById('info-initial-input')?.value) || 0;
+    const newIsCredit = !!document.getElementById('info-is-credit')?.checked;
+    const newCreditLimit = newIsCredit ? (parseFloat(document.getElementById('info-credit-limit-input')?.value) || 0) : 0;
+    const newIsShare = newIsCredit ? !!document.getElementById('info-share-limit')?.checked : false;
+    const newShareWith = (newIsCredit && newIsShare) ? _infoEditState.shareLimitWith : '';
+
+    if (!newName) {
+        alert('帳戶名稱不可為空！');
+        return;
+    }
+    if (newIsCredit && newIsShare && !newShareWith) {
+        alert('已開啟額度共用，請選擇共用對象！');
+        return;
+    }
+
+    // 同步依「初始金額差額」調整目前帳戶餘額，避免歷史記帳明細對不上
+    const initDiff = newInit - oldInit;
+    acc.name = newName;
+    acc.group = _infoEditState.group;
+    acc.initialAmount = newInit;
+    acc.amount = (parseFloat(acc.amount) || 0) + initDiff;
+    acc.cycleDay = _infoEditState.cycleDay;
+    acc.isCredit = newIsCredit;
+    acc.dueDateMode = newIsCredit && _infoEditState.dueDateText !== '尚未設定' ? _infoEditState.dueDateMode : null;
+    acc.dueDateDay = newIsCredit && _infoEditState.dueDateText !== '尚未設定' ? _infoEditState.dueDateDay : null;
+    acc.dueDateText = newIsCredit ? _infoEditState.dueDateText : '';
+    acc.creditLimit = newCreditLimit;
+    acc.isShareLimit = newIsShare;
+    acc.shareLimitWith = newShareWith;
+
+    localStorage.setItem('koin_accounts', JSON.stringify(savedAccounts));
+
+    // 若帳戶有改名，同步更新所有歷史記帳紀錄裡的 account 欄位，以及共用該卡額度的其他信用卡
+    if (oldName !== newName) {
+        let records = JSON.parse(localStorage.getItem('koin_records')) || [];
+        records.forEach(r => {
+            if (r.account === oldName) r.account = newName;
+        });
+        localStorage.setItem('koin_records', JSON.stringify(records));
+
+        savedAccounts.forEach(a => {
+            if (a.shareLimitWith === oldName) a.shareLimitWith = newName;
+        });
+        localStorage.setItem('koin_accounts', JSON.stringify(savedAccounts));
+    }
+
+    // 刷新標題、首頁總覽、交易明細與報表
+    document.getElementById('detail-acc-name').innerText = newName;
+    const toast = document.getElementById('save-success-toast');
+    if (toast) {
+        toast.style.display = 'flex';
+        setTimeout(() => { toast.style.display = 'none'; }, 500);
+    }
+
+    renderAccountOverview();
+    renderAccountDetailTransactions();
+    if (typeof refreshCurrentTrendsView === 'function') refreshCurrentTrendsView();
+    if (typeof renderDailyDetailsList === 'function') renderDailyDetailsList();
 }
