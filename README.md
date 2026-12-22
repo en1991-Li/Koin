@@ -50,13 +50,13 @@ Koin/
 
 ## 🗺️ **未來開發計畫**
 
--每月報表趨勢圖表與圓餅圖視覺化
+- 每月報表趨勢圖表與圓餅圖視覺化
 
--常用商家快速記帳標籤（7-Eleven、FamilyMart、全聯等快捷圖示）
+- 常用商家快速記帳標籤（7-Eleven、FamilyMart、全聯等快捷圖示）
 
--串接 Node.js (Express) 後端 API 與 MySQL 資料庫
+- 串接 Node.js (Express) 後端 API 與 MySQL 資料庫
 
--支援 Google OAuth 雲端同步與 CSV 歷史明細匯出/匯入
+- 支援 Google OAuth 雲端同步與 CSV 歷史明細匯出/匯入
 
 
 
